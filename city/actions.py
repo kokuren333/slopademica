@@ -56,6 +56,7 @@ def view(db, a, p):
         data[t] = rows(
             db, "SELECT rowid AS seq,* FROM " + t + " WHERE p=? ORDER BY rowid", p
         )
+    data["archives"] = rows(db, "SELECT root,created,size FROM archive WHERE p=?", p)
     data["yolo"] = automatic(db)
     data["default_yolo"] = bool(
         one(db, "SELECT default_mode FROM startup")["default_mode"]
@@ -490,6 +491,14 @@ def action(db, a, d):
             )
             jobs.append(child)
         return dict(id=mid, jobs=jobs)
+
+    def ready(root):
+        require(
+            not one(db, "SELECT 1 FROM archive WHERE p=? AND root=?", p, root),
+            "先にスレッドの原文を復元してください",
+            409,
+        )
+
     if op == "post":
         body = val("body", 60000)
         targets = list(dict.fromkeys(d.get("targets", [])))
@@ -501,6 +510,7 @@ def action(db, a, d):
             require(owner and targets, "実行にはオーナーと宛先が必要です", 403)
             require(not get(db, "project", p)["paused"], "停止中です")
         root = d.get("parent", "")
+        ready(root)
         mid = post(db, p, c, w, s, body, root, d.get("blob", ""), targets)
         jobs = []
         if mode != "share":
@@ -530,6 +540,7 @@ def action(db, a, d):
                     selected.update((m["id"], m) for m in reversed(msgs))
                 for ref in d.get("references", []):
                     selected[ref] = get(db, "message", ref, p)
+                    ready(selected[ref]["parent"] or ref)
                 ctx = "\n\n".join(
                     m["author"] + ": " + m["body"] for m in selected.values()
                 )
@@ -805,6 +816,7 @@ def action(db, a, d):
                 created=now(),
             )
         if op == "retry":
+            ready(j["root"])
             require(j["state"] not in ("running", "queued"), "先に停止してください")
             return result(
                 enqueue(

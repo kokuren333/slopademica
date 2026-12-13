@@ -73,7 +73,7 @@ def create(store, owner, port=7310):
             token = request.headers.get("Authorization", "").removeprefix("Bearer ")
             if not token:
                 with mutex:
-                    t = sessions.get(request.cookies.get("slop", ""))
+                    t = sessions.get(request.cookies.get(f"slop_{port}", ""))
                     require(t and t[1] > now(), "ログインが必要です", 401)
                     token = t[0]
         require(token and token.isascii(), "認証できません", 401)
@@ -158,16 +158,16 @@ def create(store, owner, port=7310):
             sessions[sid] = (key, now() + 43200)
         r = jsonify(ok=True)
         r.set_cookie(
-            "slop", sid, max_age=43200, httponly=True, samesite="Strict", secure=cf
+            f"slop_{port}", sid, max_age=43200, httponly=True, samesite="Strict", secure=cf
         )
         return r
 
     @app.post("/api/logout")
     def logout():
         with mutex:
-            sessions.pop(request.cookies.get("slop", ""), None)
+            sessions.pop(request.cookies.get(f"slop_{port}", ""), None)
         r = jsonify(ok=True)
-        r.delete_cookie("slop")
+        r.delete_cookie(f"slop_{port}")
         return r
 
     @app.get("/api/view")
@@ -188,6 +188,7 @@ def create(store, owner, port=7310):
             v["profiles"] = [x for x in profiles() if x["id"] in allowed]
             if a["owner"]:
                 v["system"] = dict(
+                    archive_days=int(os.getenv("SLOP_ARCHIVE_DAYS", "0")),
                     access=team or "localhost",
                     storage="R2" if os.getenv("SLOP_R2_BUCKET") else "local",
                     workers=int(os.getenv("SLOP_WORKERS", "2")),
@@ -198,6 +199,19 @@ def create(store, owner, port=7310):
                     },
                 )
             return jsonify(v)
+
+    @app.post("/api/restore-thread")
+    def restore_thread():
+        from .archive import warm
+
+        p = request.json["p"]
+        root = request.json["root"]
+        with store.open() as db:
+            a = identity(db)
+            require(a["owner"] or a["p"] == p, "権限がありません", 403)
+            member(db, p, a["who"])
+            get(db, "message", root, p)
+        return jsonify(restored=warm(store, p, root))
 
     @app.post("/api/do")
     def do():

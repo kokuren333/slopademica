@@ -42,3 +42,9 @@ CREATE INDEX IF NOT EXISTS dispatch_time ON dispatch(created);
 
 CREATE TABLE IF NOT EXISTS startup(id INTEGER PRIMARY KEY,current_mode INTEGER,default_mode INTEGER);
 INSERT OR IGNORE INTO startup VALUES (1,0,0);
+
+CREATE TABLE IF NOT EXISTS archive(root TEXT PRIMARY KEY,p TEXT,object_key TEXT,checksum TEXT,created INTEGER,size INTEGER);
+CREATE TABLE IF NOT EXISTS warmed(root TEXT PRIMARY KEY,until INTEGER);
+CREATE INDEX IF NOT EXISTS thread_replies ON message(parent,created);
+CREATE INDEX IF NOT EXISTS thread_jobs ON job(root,state);
+CREATE INDEX IF NOT EXISTS thread_decisions ON approval(root,state);

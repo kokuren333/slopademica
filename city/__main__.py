@@ -13,6 +13,7 @@ def main():
             "do",
             "mcp",
             "backup",
+            "archive",
             "sync-r2",
             "sync-local",
             "backup-r2",
@@ -31,6 +32,9 @@ def main():
         action="store_true",
         help="Auto-approve new Slopademica decisions for this run",
     )
+    parser.add_argument("--days", type=int, default=90)
+    parser.add_argument("--limit", type=int, default=100)
+    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     if args.yolo and args.command != "serve":
         parser.error("--yolo requires serve")
@@ -53,6 +57,21 @@ def main():
 
         return command(args, os.getenv("SLOP_HOME", Path.home() / ".slopademica"))
     store = DB(os.getenv("SLOP_HOME", Path.home() / ".slopademica"))
+    if args.command == "archive":
+        from .archive import archive
+        from .web import remote_store
+
+        print(
+            archive(
+                store,
+                None if args.dry_run else remote_store(),
+                os.getenv("SLOP_R2_BUCKET"),
+                args.days,
+                args.limit,
+                args.dry_run,
+            )
+        )
+        return
     if args.command == "backup":
         import tempfile, sqlite3, zipfile
 
@@ -99,6 +118,9 @@ def main():
         )
         if db.execute("SELECT current_mode FROM startup").fetchone()["current_mode"]:
             print("YOLO: new workspace decisions will be auto-approved", flush=True)
+    from .archive import daemon
+
+    daemon(store)
     start(store)
     print("Slopademica", url, "| owner login: uv run python -m city key", flush=True)
     if args.open and not os.getenv("SLOP_ORIGIN"):

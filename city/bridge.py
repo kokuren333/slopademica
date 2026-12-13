@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 import httpx
 
 
-def call(project="", data=None):
+def call(project="", data=None, endpoint="do"):
     url = os.getenv("SLOP_URL", "http://127.0.0.1:7310").rstrip("/")
     u = urlsplit(url)
     if u.scheme != "https" and not (
@@ -30,7 +30,7 @@ def call(project="", data=None):
             r = client.get(url + "/api/view", params={"p": project})
         else:
             data.setdefault("p", project or call()["p"])
-            r = client.post(url + "/api/do", json=data)
+            r = client.post(url + "/api/" + endpoint, json=data)
         if r.status_code != 200:
             raise ValueError(
                 str(r.status_code)
@@ -61,6 +61,16 @@ def launch():
         return [x for x in call()["message"] if x["c"] == channel and x["seq"] > after][
             :100
         ]
+
+    @m.tool()
+    def archived_threads():
+        """List archived roots. Previews are limited to 160 characters."""
+        return call()["archives"]
+
+    @m.tool()
+    def restore_thread(root: str):
+        """Restore the original thread for reading and quoting, then read messages again."""
+        return call(data={"root": root}, endpoint="restore-thread")
 
     @m.tool()
     def mark_seen(channel: str, seq: int):

@@ -110,6 +110,13 @@ def command(args, home):
         return
     require((Path(home) / "city.db").is_file(), "No existing database")
     store = DB(home)
+    if args.command == "sync-local":
+        from .archive import warm
+
+        with store.open() as db:
+            archived = rows(db, "SELECT p,root FROM archive")
+        for t in archived:
+            warm(store, t["p"], t["root"], client, bucket)
     if args.command == "backup-r2":
         print(snapshot(store, client, bucket))
     else:

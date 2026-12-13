@@ -82,11 +82,12 @@ function state(j){
 function msg(m,thread=false){
  const branch=v.branch.find(t=>t.msg===m.id)
  const replies=v.message.filter(r=>r.parent===m.id)
+ const cold=v.archives.some(t=>t.root===(m.parent||m.id))
  const folded=m.body.length>780&&!expanded.has(m.id)
  const reacts=v.reactions.filter(r=>r.msg===m.id)
  const work=v.job.filter(j=>j.root===m.id)
  return `<article class="msg ${root===m.id?'replying':''}" id="m${m.id}">${ava(m.who)}<div class="space"><div class="msghead">${btn('person',esc(m.author)+forkLabel(branch?.job),m.who)}${tag(role(m.who)||'記録')}<small>${dt(m.created)} · ${m.session.startsWith('auto:')?(branch?.parent?'独立セッション':'本体'):esc(m.session)}</small>${m.session==='guide'?tag('案内'):''}</div>
- <div>${JSON.parse(m.targets).map(k=>tag('@'+person(k).name,'good')).join(' ')}</div><div class="copy">${md(folded?m.body.slice(0,780)+'…':m.body)}</div>${m.body.length>780?btn('expand',folded?'全文を読む ↓':'折りたたむ ↑',m.id,'link'):''}${media(m.blob)}
+ <div>${JSON.parse(m.targets).map(k=>tag('@'+person(k).name,'good')).join(' ')}</div>${cold?btn('restore','R2 · 原文を復元',m.parent||m.id,'link'):''}<div class="copy">${md(folded?m.body.slice(0,780)+'…':m.body)}</div>${m.body.length>780?btn('expand',folded?'全文を読む ↓':'折りたたむ ↑',m.id,'link'):''}${media(m.blob)}
  ${work.length?`<div class="flex wrap">${work.map(j=>btn('job',esc(person(j.who).name)+forkLabel(j.id)+' '+state(j),j.id)).join('')}</div>`:''}
  <div class="msgfoot">${btn('thread',thread?'返信':replies.length?`${replies.length} 件の返信 ›`:'↳ 返信',m.parent||m.id,'thread')}
  ${['👍','🔍','❤️','✅'].filter((x,i)=>i===0||reacts.some(r=>r.value===x)).map(x=>btn('react',x+' '+(reacts.filter(r=>r.value===x).length||''),m.id+':'+x,reacts.some(r=>r.who===v.me.who&&r.value===x)?'on':'')).join('')}
@@ -100,7 +101,7 @@ function side(){
  const nav=(a,icon,txt,count='')=>btn(a,`<span class="icon">${icon}</span>${txt}<small class="count">${count}</small>`)
  let run=v.job.filter(j=>j.state==='running').length
  $('side').innerHTML=`<div class="brand"><img src="/static/mark.svg">Slopademica</div>${btn('projects',`<span class="space ellipsis">${esc(project.name)}</span>⌄`,'','project')}
- ${nav('people','◎','研究員名簿',v.member.length-1)}${nav('jobs','◫','タスク',run||'')}${nav('approvals','◇','判断待ち',v.approval.filter(t=>t.state==='pending').length||'')}${nav('notes','◇','知見ノート')}${nav('assets','▱','共有ファイル')}
+ ${nav('people','◎','研究員名簿',v.member.length-1)}${nav('jobs','◫','タスク',run||'')}${nav('approvals','◇','判断待ち',v.approval.filter(t=>t.state==='pending').length||'')}${nav('notes','◇','知見ノート')}${nav('assets','▱','共有ファイル')}${nav('archives','◴','保管したログ',v.archives.length||'')}
  ${v.me.owner?nav('schedules','◷','定期実行',v.schedule.filter(x=>x.enabled).length||'')+nav('services','⚙','サービス・モデル')+nav('tokens','⚿','認証・セッション'):''}
  <div class="bar heading">チャンネル ${v.me.owner?btn('newChannel','＋','','count'):''}</div>
  ${v.channel.map(x=>{const unread=v.message.filter(m=>m.c===x.id&&m.seq>(v.seen.find(z=>z.c===x.id)?.last||0)&&m.who!==v.me.who).length;return btn('channel',`<span class="icon">#</span><span class="space ellipsis">${esc(x.name)}</span>${unread&&x.id!==c?`<b class="count">${unread}</b>`:''}`,x.id,x.id===c?'active':'')}).join('')}
@@ -229,6 +230,19 @@ function filter(title,arr,fn,more=''){
 const close=()=>$('modal').close()
 async function refresh(op,d){await act(op,d);close();await load()}
 async function click(a,id){
+ if(a==='archives'){
+ const days=v.system?.archive_days
+ return filter('保管したログ',v.archives.map(t=>({...t,...find('message',t.root)})),t=>btn('restore',esc(t.author)+' · '+dt(t.created)+'<p>'+esc(t.body)+'</p>原文を復元',t.root,'card'),'<p>'+ (v.me.owner?(days?'自動保管 · 最終更新から'+days+'日後':'自動保管はオフ'):'')+'　検索対象は先頭160文字です。復元後は7日間以上、全文を手元に保持します。</p>')
+ }
+ const item=['restore','thread','goto','memo','quote'].includes(a)?find('message',id):null
+ const original=item?(item.parent||id):a==='job'?find('job',id)?.root:null
+ if(original&&v.archives.some(t=>t.root===original)){
+ const projectId=p
+ await api('restore-thread',{p,root:original})
+ if(projectId!==p)return
+ await load()
+ }
+ if(a==='restore')return click('goto',id)
  const owner=v.me.owner, x=person(id),m=mem(id),z=find('profiles',id)
  if(a==='commands')return commands()
  if(a==='startSplit'){close();body.value='/fork @'+(targets.length?person(targets[0]).name+' ':'');body.focus();body.oninput();return}

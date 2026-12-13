@@ -11,3 +11,18 @@ node_modules/
 __pycache__/
 .venv/
 local-data/
+# Local credentials, data exports and operational state
+.slopademica/
+r2.json
+*.zip
+*.log
+*.db.gz
+*.json.gz
+*.sqlite
+*.pfx
+*.p12
+*.secret
+*.secrets
+*.local
+backups/
+snapshots/
