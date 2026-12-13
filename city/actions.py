@@ -2,6 +2,12 @@ import json, secrets, re
 from .db import *
 
 
+def research_access(db, p):
+    return one(
+        db, "SELECT web,workspace,public_repo FROM research_access WHERE p=?", p
+    ) or dict(web=0, workspace=0, public_repo="")
+
+
 def automatic(db):
     return bool(one(db, "SELECT current_mode FROM startup")["current_mode"])
 
@@ -139,6 +145,7 @@ def view(db, a, p):
         from .mother import status
 
         data["mother"] = status(db, p)
+        data["research_access"] = research_access(db, p)
         data["budget"] = budget(db)
         data["service"] = rows(db, "SELECT * FROM service")
         data["passport"] = rows(
@@ -590,6 +597,24 @@ def action(db, a, d):
         from .mother import configure
 
         return configure(db, p, d)
+    if op == "research_access":
+        repo = d.get("public_repo", "")
+        require(
+            isinstance(repo, str)
+            and (
+                not repo
+                or re.fullmatch(
+                    r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_][a-zA-Z0-9._-]{0,99}",
+                    repo,
+                )
+            ),
+            "公開リポジトリは owner/repo 形式です",
+        )
+        db.execute(
+            "INSERT OR REPLACE INTO research_access VALUES(?,?,?,?)",
+            (p, flag("web"), flag("workspace"), repo),
+        )
+        return research_access(db, p)
     if op == "autonomy":
         db.execute("INSERT OR REPLACE INTO autonomy VALUES (?,?)", (p, flag("enabled")))
         if not flag("enabled"):

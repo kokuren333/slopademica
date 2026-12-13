@@ -15,9 +15,11 @@ function motherPanel(){
  ${active?btn('motherStop','■ 停止','','sunStop'):btn('motherOn','▶ ON','','sunOn')}</section>
  <div class="sunUsage"><div class="bar"><b>直近24時間　${h.used} / ${h.cap<0?'無制限':h.cap} 回</b><small>次回 ${active?dt(h.due):'—'}</small></div>
  <progress ${h.cap<0?'hidden':''} max="${Math.max(1,h.cap)}" value="${h.used}"></progress><small>統括・実装・指名した研究員の呼び出し合計。新着のない巡回は消費しません。</small></div>
+ <div class="card"><b>Codex 研究環境</b>　${v.research_access.web?'公開Web調査 ON':'外部調査 OFF'} · ${v.research_access.workspace?'一時フォルダで実験可':'読み取り専用'} ${btn('researchSettings','権限を設定')}</div>
  <form class="fields" id="motherSettings"><fieldset ${running?'disabled':''}>
  <label>研究・開発の目標<textarea name="goal" maxlength="4000" rows="3" placeholder="例　未解決の不具合を洗い出し、最小人数で再現と反証を進める">${esc(h.goal)}</textarea></label>
  <div class="sunGrid">${number('minutes','巡回間隔（分）',1,1440)}${number('fanout','一度に呼ぶ人数',0,12)}<label>24時間の上限<input type="number" min="1" max="500" name="cap" required value="${h.cap<0?12:h.cap}" ${h.cap<0?'disabled':''}></label></div><div><label class="flex"><input type="checkbox" id="uncapped" ${h.cap<0?'checked':''}>この案件は24時間の上限なし</label></div>
+ <label class="flex"><input type="checkbox" id="followResearch" ${h.follow?'checked':''}>研究員の完了報告から次の依頼を自動で出す（継続的に消費）</label>
  <label>報告先<select name="c">${v.channel.map(t=>`<option value="${esc(t.id)}" ${t.id===(h.c||c)?'selected':''}># ${esc(t.name)}</option>`).join('')}</select></label>
  <div class="flex wrap"><button class="primary" type="submit">設定を保存</button>${btn('motherOnce','今すぐ1回巡回')}<small>${h.enabled?'自動巡回 ON':'自動巡回 OFF'}</small></div>
  </fieldset></form>
@@ -33,9 +35,17 @@ function motherPanel(){
   try{await act('mother',data);await load();motherPanel()}catch(e){toast(e.message);if($('motherSettings'))delete $('motherSettings').dataset.busy}
  }
  $('uncapped').onchange=()=>{$('motherSettings').elements.cap.disabled=$('uncapped').checked}
- const values=()=>({...Object.fromEntries(new FormData($('motherSettings'))),...($('uncapped').checked?{cap:-1}:{})})
+ const values=()=>({...Object.fromEntries(new FormData($('motherSettings'))),follow:$('followResearch').checked,...($('uncapped').checked?{cap:-1}:{})})
  $('motherSettings').onsubmit=e=>{e.preventDefault();send(values())}
  const hook=(name,fn)=>{const b=$('modal').querySelector(`[data-a="${name}"]`);if(b)b.onclick=e=>{e.stopPropagation();fn()}}
+ hook('researchSettings',()=>{
+  const a=v.research_access
+  form('研究環境 · '+project.name,'research_access',[
+   ['web','公開Web・論文・GitHubを調査（検索語とURLを外部へ送信）',!!a.web,'check'],
+   ['workspace','研究員の一時フォルダへの書き込み・実験を許可（終了時に破棄）',!!a.workspace,'check'],
+   ['public_repo','実験用の公開リポジトリ（任意、owner/repo、両方ONで一時取得）',a.public_repo]
+  ],{},motherPanel)
+ })
  hook('motherOn',()=>{if($('motherSettings').reportValidity())send({...values(),enabled:true})})
  hook('motherOnce',()=>{if($('motherSettings').reportValidity())send({...values(),run:true})})
  hook('motherStop',()=>send({stop:true}))

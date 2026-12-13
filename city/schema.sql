@@ -87,3 +87,7 @@ CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY,p TEXT,quest TEXT,note TE
 CREATE INDEX IF NOT EXISTS review_note ON reviews(p,quest,note,version);
 CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,p TEXT,quest TEXT,who TEXT,kind TEXT,body TEXT,sources TEXT,created INTEGER,note TEXT,version INTEGER);
 CREATE TABLE IF NOT EXISTS quality(p TEXT,note TEXT,version INTEGER,quest TEXT,status TEXT,confidence INTEGER,evidence TEXT,novelty TEXT,prior TEXT,sources TEXT,reason TEXT,PRIMARY KEY(note,version));
+
+CREATE TABLE IF NOT EXISTS research_access(p TEXT PRIMARY KEY, web INTEGER NOT NULL, workspace INTEGER NOT NULL, public_repo TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS mother_follow(p TEXT PRIMARY KEY);
