@@ -1,4 +1,4 @@
-import sqlite3, json, os, shutil, subprocess, tempfile, threading, logging, time, sys
+import sqlite3, json, os, shutil, subprocess, threading, logging, time, sys
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import httpx
@@ -298,7 +298,12 @@ def run_model(s, who, role, request, b):
             "USERNAME",
         }
     }
-    with tempfile.TemporaryDirectory() as folder:
+    from .research_archive import configured, workspace
+
+    capture = configured(b.get("archive_project"), policy.get("public_repo")) if writable else None
+    if capture:
+        prompt += "\n作業成果は自動保存。再現用コード・差分・検証記録を deliverables/ に残す。公開候補は source/ を直接変更せず deliverables/candidate.patch に git diff 形式で保存。個人情報・機密を含めない。"
+    with workspace(b.get("archive_job"), capture) as folder:
         if writable and access and policy.get("public_repo"):
             ready = checkout_public(policy["public_repo"], folder, env)
             prompt += "\n" + (
@@ -538,6 +543,8 @@ def process(store, j, s, who, role):
                 from .actions import research_access
 
                 b["access"] = research_access(db, j["p"])
+                b["archive_project"] = j["p"]
+                b["archive_job"] = j["id"]
             b["briefing"] = shared_context(db, j["p"])
             b["memory"] = "" if b.get("mode") == "github" else continuity(db, j)
             if autonomous(db, j["p"]) and b.get("mode") != "github":
@@ -632,6 +639,15 @@ def cycle(store, pool, free):
         patrol = mother.claim(db, t) if free else None
         if patrol:
             free -= 1
+        from . import mother_side
+
+        sides = []
+        while free:
+            extra = mother_side.claim(db, t)
+            if not extra:
+                break
+            sides.append(extra)
+            free -= 1
         batch = []
         for j in rows(
             db,
@@ -669,6 +685,8 @@ def cycle(store, pool, free):
             except Problem:
                 continue
     return ([pool.submit(mother.run, store, patrol)] if patrol else []) + [
+        pool.submit(mother_side.run, store, task) for task in sides
+    ] + [
         pool.submit(process, store, *args) for args in batch
     ]
 

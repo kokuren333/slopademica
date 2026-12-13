@@ -7,12 +7,13 @@ function motherPanel(){
  const h=v.mother
  if(!h)return
  const running=!!h.ticket
- const active=running||h.enabled||h.force||h.managed
+ const active=h.assistants?.length||running||h.enabled||h.force||h.managed
  const number=(key,label,min,max)=>`<label>${label}<input required name="${key}" type="number" value="${h[key]}" min="${min}" max="${max}"></label>`
  modal('統括コンピュータ',`<section class="sun">
  <img src="/static/135himiko.png" alt="アマテラス型ロボット">
  <div class="space"><small>ASTRA　/　HIGH</small><h3>${esc(h.name)}</h3><small>${esc(project.name)}　·　${esc(h.status)}</small></div>
  ${active?btn('motherStop','■ 停止','','sunStop'):btn('motherOn','▶ ON','','sunOn')}</section>
+ <div class="teamRoles"><div><b>研究統括</b><small>${esc(h.status)}</small></div><div><b>指示実行</b><small>${h.assistants?.some(x=>!x.pr)?'対応中':'@アマテラス で呼出'}</small></div><div><b>統合・催促</b><small>${h.assistants?.some(x=>x.pr)?'PR 審査中':h.reminders?'提出依頼中':'待機中'}</small></div></div>
  <div class="sunUsage"><div class="bar"><b>直近24時間　${h.used} / ${h.cap<0?'無制限':h.cap} 回</b><small>次回 ${active?dt(h.due):'—'}</small></div>
  <progress ${h.cap<0?'hidden':''} max="${Math.max(1,h.cap)}" value="${h.used}"></progress><small>統括・実装・指名した研究員の呼び出し合計。新着のない巡回は消費しません。</small></div>
  <div class="card"><b>Codex 研究環境</b>　${v.research_access.web?'公開Web調査 ON':'外部調査 OFF'} · ${v.research_access.workspace?'一時フォルダで実験可':'読み取り専用'} ${btn('researchSettings','権限を設定')}</div>

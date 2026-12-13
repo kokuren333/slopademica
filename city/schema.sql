@@ -91,3 +91,8 @@ CREATE TABLE IF NOT EXISTS quality(p TEXT,note TEXT,version INTEGER,quest TEXT,s
 CREATE TABLE IF NOT EXISTS research_access(p TEXT PRIMARY KEY, web INTEGER NOT NULL, workspace INTEGER NOT NULL, public_repo TEXT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS mother_follow(p TEXT PRIMARY KEY);
+
+CREATE TABLE IF NOT EXISTS mother_side(
+ id TEXT PRIMARY KEY,p TEXT,c TEXT,parent TEXT,request TEXT,pr INTEGER,sha TEXT,
+ base TEXT,state TEXT,deadline INTEGER);
+CREATE INDEX IF NOT EXISTS mother_side_state ON mother_side(state,p);

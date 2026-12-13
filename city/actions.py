@@ -691,8 +691,13 @@ def action(db, a, d):
     if op == "post":
         body = val("body", 60000)
         targets = list(dict.fromkeys(d.get("targets", [])))
+        from . import mother_side
+        consult = owner and ("135himiko" in targets or mother_side.ALIAS.search(body.split("\n\n",1)[0]))
+        if consult and "135himiko" not in targets:
+            targets.append("135himiko")
         for target in targets:
-            participant(db, p, target)
+            if target != "135himiko" or not consult:
+                participant(db, p, target)
         mode = d.get("mode", "share")
         require(mode in ("share", "ask", "work"))
         if mode != "share":
@@ -709,8 +714,12 @@ def action(db, a, d):
         ready(root)
         mid = post(db, p, c, w, s, body, root, d.get("blob", ""), targets)
         jobs = []
+        if consult:
+            mother_side.enqueue(db, p, c, root or mid, body)
         if mode != "share":
             for target in targets:
+                if target == "135himiko":
+                    continue
                 jobs.append(
                     enqueue(
                         db,

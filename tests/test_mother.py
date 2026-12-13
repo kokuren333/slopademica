@@ -184,3 +184,82 @@ def test_project_unlimited_still_obeys_shared_rate(w):
         assert mother.available(db, {**r, "cap": 12}) == 12
     w.do("budget", limit=0, seconds=600)
     assert pull(w) is None
+
+
+def test_command_parallel_with_patrol(w, monkeypatch):
+    from city import mother_side
+
+    w.do("mother", enabled=True)
+    active = pull(w)
+    assert active
+    msg = w.do("post", body="@アマテラス 実験を割り振って")
+    with w.store.open(True) as db:
+        r = mother_side.claim(db, now())
+        assert r and r["parent"] == msg["id"]
+    plan = {
+        "summary": "依頼します",
+        "tasks": [{"who": w.agent, "task": "検算", "why": "条件を照合"}],
+    }
+    monkeypatch.setattr(runner, "run_model", lambda *args: json.dumps(plan))
+    mother_side.run(w.store, r)
+    with w.store.open() as db:
+        assert (
+            one(db, "SELECT ticket FROM mother WHERE p=?", w.project)["ticket"]
+            == active["ticket"]
+        )
+        assert (
+            one(db, "SELECT * FROM job WHERE origin LIKE 'himiko:command:%'")["who"]
+            == w.agent
+        )
+        assert (
+            one(db, "SELECT * FROM message WHERE parent=?", msg["id"])["who"]
+            == mother.BOT
+        )
+
+
+def test_side_review_does_not_take_instructions(w, monkeypatch):
+    from city import mother_side
+
+    w.do("mother", enabled=True)
+    w.do("post", body="確認", targets=[mother.BOT])
+    with w.store.open(True) as db:
+        mother_side.enqueue(
+            db, w.project, w.channel, "", "trusted diff", 3, "b" * 40, "a" * 40
+        )
+        a = mother_side.claim(db, now())
+        b = mother_side.claim(db, now())
+        assert a["pr"] == 0 and b["pr"] == 3
+        assert mother_side.claim(db, now()) is None
+    monkeypatch.setattr(
+        runner,
+        "run_model",
+        lambda *args: json.dumps({"approve": False, "reason": "保留"}),
+    )
+    mother_side.run(w.store, b)
+    w.do("mother", stop=True)
+    mother_side.run(w.store, a)
+    with w.store.open() as db:
+        assert (
+            one(db, "SELECT status FROM mother_run WHERE id=?", b["id"])["status"]
+            == "統合保留"
+        )
+        assert (
+            one(db, "SELECT state FROM mother_side WHERE id=?", a["id"])["state"]
+            == "cancelled"
+        )
+
+
+def test_followup_does_not_repeat(w, tmp_path):
+    from city import mother_side
+
+    w.do("mother", enabled=True)
+    w.do("post", mode="ask", targets=[w.agent], body="研究")
+    with w.store.open(True) as db:
+        db.execute(
+            "UPDATE job SET state='done', origin='himiko:origin',result=?",
+            ("```lean\n" + "x" * 220 + "\n```",),
+        )
+    assert mother_side.remind(w.store, w.project, 1, tmp_path)
+    with w.store.open(True) as db:
+        db.execute("UPDATE job SET state='done' WHERE origin LIKE 'himiko:remind:%'")
+    assert not mother_side.remind(w.store, w.project, 1, tmp_path)

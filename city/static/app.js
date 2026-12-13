@@ -29,7 +29,7 @@ const match=(str,q)=>str.toLowerCase().includes(kana(q).toLowerCase())
 const kana=x=>x.replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96))
 let v,p,c,project,root='',targets=[],asset='',last='',busy=false,expanded=new Set(),picks=[],sendId,quote=[],stamp='',current=0
 const find=(t,k)=>v[t].find(a=>a.id===k)
-const person=k=>find('person',k)||{name:'退出済み',color:'#556776',id:k}
+const person=k=>k==='135himiko'?{id:k,name:'アマテラス',kind:'mother',role:'指示実行',color:'#15535a'}:find('person',k)||{name:'退出済み',color:'#556776',id:k}
 const mem=k=>v.member.find(m=>m.who===k)
 const service=k=>find('service',k)
 const role=k=>mem(k)?.role||person(k).role
@@ -49,7 +49,7 @@ async function api(path,data){
  if(data){opt.method='POST';opt.body=data instanceof FormData?data:JSON.stringify(data);if(!(data instanceof FormData))opt.headers['Content-Type']='application/json'}
  const r=await fetch('/api/'+path,opt)
  if(r.status===401){$('modal').close();$('app').hidden=true;$('login').hidden=false;v=null}
- const x=await r.json();if(!r.ok)throw Error(x.error||r.status);return x
+ const x=await r.json();if(!r.ok)throw Object.assign(Error(x.error||r.status),{status:r.status});return x
 }
 async function act(op,d={}){return api('do',{p,op,...d})}
 function modal(title,html){
@@ -140,8 +140,10 @@ function btnInline(k){return v.job.some(j=>j.who===k&&j.state==='running')?tag('
 function render(jump=false){
  side();right()
  const ch=find('channel',c)
- $('top').innerHTML=btn('menu','☰','','mobile')+`<div class="space ellipsis"><h2 class="ellipsis"># ${esc(ch.name)}</h2><small>${esc(ch.topic)}</small></div>`+(v.yolo?btn('startup','YOLO 自動承認','','yolo'):'')+btn('search','全体検索')+btn('people','◎ '+v.member.length)+btn('showright','⋯','','mobile')
+ $('top').innerHTML=btn('menu','☰','','mobile')+`<div class="space ellipsis"><button type="button" class="mobile projectJump ellipsis" data-a="projects">${esc(project.name)} ▾</button><h2 class="ellipsis"># ${esc(ch.name)}</h2><small>${esc(ch.topic)}</small></div>`+(v.yolo?btn('startup','YOLO 自動承認','','yolo'):'')+btn('search','全体検索')+btn('people','◎ '+v.member.length)+btn('showright','⋯','','mobile')
  $('top').firstElementChild.id='menu';$('top').lastElementChild.id='showright'
+ $('menu').setAttribute('aria-label','チャンネルを開く')
+ $('showright').setAttribute('aria-label','ワークスペースを開く')
  let stream=$('stream'),bottom=stream.scrollHeight-stream.scrollTop-stream.clientHeight<70
  let a=v.message.filter(m=>m.c===c)
  let html=`<div class="intro"><span class="symbol">#</span><h1>${esc(ch.name)}</h1><small>${esc(project.name)}　/　${esc(ch.topic)}</small></div>`
@@ -162,13 +164,29 @@ function render(jump=false){
  let seq=Math.max(0,...a.map(m=>m.seq))
  if(seq>(v.seen.find(z=>z.c===c)?.last||0)&&document.visibilityState==='visible')act('seen',{c,seq}).catch(()=>{})
 }
-async function load(next=p,jump=false){
+const initial=new URLSearchParams(location.search)
+let preferred=initial.get('p'),preferredChannel=initial.get('c'),switching=0
+function rememberView(){
+ const route=location.pathname+'?'+new URLSearchParams({p,c})
+ if(location.pathname+location.search!==route||location.hash)history.replaceState(null,'',route)
+}
+async function load(next=p||preferred,jump=false){
  let n=++current
- let data=await api('view'+(next?'?p='+encodeURIComponent(next):''))
+ if(next!==p)switching=n
+ let data
+ try{
+  data=await api('view'+(next?'?p='+encodeURIComponent(next):''))
+ }catch(e){
+  if(n!==current)return
+  if(v||!next||![400,403,404].includes(e.status))throw e
+  data=await api('view')
+ }finally{if(switching===n)switching=0}
  if(n!==current)return
  if(p!==data.p){sources.clear();reset();c=null;root='';jump=true}
  v=data;p=v.p;project=v.projects.find(x=>x.id===p)
- c=find('channel',c)?.id||v.channel[0].id
+ c=find('channel',c||preferredChannel)?.id||v.channel[0].id
+ preferred=preferredChannel=null
+ rememberView()
  $('app').hidden=false;$('login').hidden=true
  $('app').classList.remove('loading');render(jump)
 }
@@ -187,11 +205,13 @@ function mention(k){
  if(v.can_research&&$('mode').value==='share'&&person(k).kind==='agent')$('mode').value='ask'
  $('suggest').hidden=true;drawTargets()
 }
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modal').open)$('app').classList.remove('nav','info')})
 const body=$('body')
 body.oninput=()=>{
  if(body.value==='/'){$('suggest').innerHTML=btn('commands','/ コマンド一覧')+btn('startSplit','/fork 分身を作る');$('suggest').hidden=false;picks=[];return}
  let q=body.value.slice(0,body.selectionStart).match(/[@＠]([^\s@＠、。]*)$/u)?.[1]
- picks=q===undefined?[]:pool().filter(m=>match(person(m.who).name,q)).slice(0,6)
+ const lead=v.me.owner?[{who:'135himiko'}]:[]
+ picks=q===undefined?[]:[...lead,...pool()].filter(m=>match(person(m.who).name,q)||(m.who==='135himiko'&&match(m.who,q))).slice(0,6)
  $('suggest').innerHTML=picks.map(m=>row(m.who,'insert')).join('');$('suggest').hidden=!picks.length
  body.style.height='auto';body.style.height=Math.min(230,body.scrollHeight)+'px'
 }
@@ -270,13 +290,18 @@ async function click(a,id){
  if(a==='commands')return commands()
  if(a==='startSplit'){close();body.value='/fork @'+(targets.length?person(targets[0]).name+' ':'');body.focus();body.oninput();return}
  if(a==='close')return close()
- if(a==='menu'||a==='showright')return $('app').classList.toggle(a==='menu'?'nav':'info')
+ if(a==='menu'||a==='showright'){
+  const cls=a==='menu'?'nav':'info'
+  $('app').classList.remove(cls==='nav'?'info':'nav')
+  return $('app').classList.toggle(cls)
+ }
+ if(a==='dismiss'){ $('app').classList.remove('nav','info');return }
  $('app').classList.remove('nav','info')
  if(a==='projects')return modal('プロジェクト',v.projects.map(t=>btn('switch',esc(t.name)+(p===t.id?' ✓':''),t.id,'row')).join('')+(owner?btn('createProject','＋ 新規プロジェクト','','primary'):''))
  if(a==='switch'){close();return load(id,true)}
  if(a==='channel'||a==='back'||a==='thread'||a==='goto'){
  close();let item=find('message',id);root=a==='thread'?id:''
- c=a==='channel'?id:item?.c||c;render(a==='channel');if(a==='thread')body.focus({preventScroll:true});if(a==='goto')$('m'+id)?.scrollIntoView();return
+ c=a==='channel'?id:item?.c||c;rememberView();render(a==='channel');if(a==='thread')body.focus({preventScroll:true});if(a==='goto')$('m'+id)?.scrollIntoView();return
  }
  if(a==='expand'){expanded.has(id)?expanded.delete(id):expanded.add(id);return render()}
  if(a==='options'){$('options').hidden=!$('options').hidden;return}
@@ -289,7 +314,7 @@ async function click(a,id){
  }
  if(a==='people'||a==='pick'||a==='directory'){
  const all=a!=='people'
- return filter(all?'都市全体':a==='pick'?'メンション':'メンバー',pool().map(t=>person(t.who)).filter(t=>all||mem(t.id)).map(t=>({...t,role:role(t.id),profile:find('profiles',t.id)})),t=>row(t.id,a==='pick'?'mention':'person',mem(t.id)?'':'＋'),a==='people'?btn('directory','都市全体から呼ぶ')+(owner?btn('editPerson','＋ 人間・AIを追加'):''):'')
+ return filter(all?'都市全体':a==='pick'?'メンション':'メンバー',(a==='pick'&&owner?[{who:'135himiko'},...pool()]:pool()).map(t=>person(t.who)).filter(t=>all||mem(t.id)).map(t=>({...t,role:role(t.id),profile:find('profiles',t.id)})),t=>row(t.id,a==='pick'?'mention':'person',mem(t.id)?'':'＋'),a==='people'?btn('directory','都市全体から呼ぶ')+(owner?btn('editPerson','＋ 人間・AIを追加'):''):'')
  }
  if(a==='memory')return form('引き継ぎ · '+x.name,'memory',[['body','この案件で継続する決定・制約・残課題（共有）',v.memory.find(t=>t.who===id)?.body,'area']],{who:id})
  if(a==='person')return modal('@'+x.name,`<p class="portrait-head">${ava(id)} ${esc(role(id))} ${tag(x.kind==='agent'?'AI':'人間')} ${owner?tag(service(m?.service||v.guest_service)?.name):''}</p>`+(z?`<small>架空の研究員 · ${esc(z.lab)}</small><h2>${esc(z.full)}　${esc(z.age)}歳 · ${esc(z.base)}</h2><p>${esc(z.bio)}</p><p>${esc(z.story)}</p><h3>判断と対話</h3><p>${esc(z.habit)}</p><blockquote>「${esc(z.voice)}」</blockquote>`:'')+`<p>${esc(x.brief??z?.lens)}</p>`+(m||x.kind==='agent'?btn('mention','@ 呼び出す',id,'primary'):'')+(owner&&x.kind?(id!=='owner'?btn('membership',m?'担当・所属の変更':'固定メンバーに追加',id):'')+btn('editPerson','プロフィール編集',id)+(x.kind==='agent'?btn('memory','引き継ぎ',id):''):'')+(x.kind==='agent'?experiences(id):''))
@@ -308,12 +333,12 @@ $('entry').onsubmit=async e=>{e.preventDefault();try{await api('login',{token:$(
 async function init(){
  const callback=new URLSearchParams(location.search)
  const key=new URLSearchParams(location.hash.slice(1)).get('boot')
- history.replaceState(null,'',location.pathname)
+ history.replaceState(null,'',location.pathname+(preferred?'?p='+encodeURIComponent(preferred):''))
  try{if(key)await api('login',{token:key});await load(callback.get('p')||undefined)}catch(e){$('login').hidden=false;if(key||!e.message.includes('ログイン'))$('error').textContent=e.message}
  if(v?.me.owner&&callback.has('code')&&callback.has('state')){
  try{await gh('exchange',{state:callback.get('state'),code:callback.get('code')});await github('github')}catch(e){toast(e.message)}
  }
- setInterval(()=>{if(v&&!busy&&!$('modal').open&&!document.hidden)load().catch(e=>toast(e.message))},3500)
+ setInterval(()=>{if(v&&!switching&&!busy&&!$('modal').open&&!document.hidden)load().catch(e=>toast(e.message))},3500)
 }
 init()
 function form(title,op,fields,data={},then){
