@@ -1,0 +1,9 @@
+[project]
+name = "slopademica"
+version = "0.1.0"
+description = "Personal workspace for collaborative research"
+requires-python = ">=3.12,<3.15"
+dependencies = ["flask>=3.1,<4","waitress>=3,<4","croniter>=6,<7","tzdata","httpx>=0.28,<1","pyjwt[crypto]>=2.10,<3","mcp>=1.20,<2","boto3>=1.37,<2"]
+
+[dependency-groups]
+dev = ["pytest","playwright","ruff"]
