@@ -17,7 +17,8 @@ def ref(p, kind, key, version=0):
     return "/".join([p, kind, key, str(version)])
 
 
-def resolve(db, a, path):
+def _lookup(db, a, path):
+    """Return authorized evidence or None when the revision is absent."""
     require(isinstance(path, str))
     fields = path.split("/")
     require(
@@ -39,9 +40,16 @@ def resolve(db, a, path):
         key,
         int(version),
     )
-    require(row, "参照先が見つかりません", 404)
+    if row is None:
+        return None
     row["archived"] = bool(row["archived"])
     row["ref"] = path
+    return row
+
+
+def resolve(db, a, path):
+    row = _lookup(db, a, path)
+    require(row, "参照先が見つかりません", 404)
     return row
 
 
@@ -82,6 +90,24 @@ def describe(row, terms=()):
     )
 
 
+def _describe_link(db, a, path):
+    """Keep an authorized citation readable when its evidence disappears."""
+    row = _lookup(db, a, path)
+    if row is not None:
+        return describe(row)
+    return dict(
+        ref=path,
+        title="参照切れ",
+        project="",
+        author="",
+        channel="",
+        created=None,
+        archived=False,
+        snippet="参照先が現在の記録にありません。",
+        missing=True,
+    )
+
+
 def related(db, a, path):
     item = resolve(db, a, path)
     result = dict(item=item, sources=[], backlinks=[])
@@ -94,7 +120,7 @@ def related(db, a, path):
         ):
             if not a["owner"] and not link["target"].startswith(a["p"] + "/"):
                 continue
-            result[direction].append(describe(resolve(db, a, link["target"])))
+            result[direction].append(_describe_link(db, a, link["target"]))
     if item["kind"] == "message":
         r = one(db, "SELECT job FROM receipt WHERE msg=?", item["id"])
         if r:

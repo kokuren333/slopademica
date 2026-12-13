@@ -1,4 +1,4 @@
-import os, re, hashlib, secrets, sqlite3, logging, threading
+import os, re, hashlib, hmac, secrets, sqlite3, logging, threading
 from pathlib import Path
 from functools import lru_cache
 from urllib.parse import urlsplit
@@ -7,6 +7,47 @@ from werkzeug.exceptions import HTTPException
 from .db import get, member, now, one, uid, record, require, Problem, digest
 from .actions import view, execute, audit
 from .runner import binary
+
+
+SESSION_SECONDS = 12 * 60 * 60
+
+
+def session_digest(sid):
+    return hashlib.sha256(sid.encode("ascii")).hexdigest()
+
+
+def owner_session_proof(owner, sid_hash):
+    return hmac.new(
+        owner.encode("ascii"),
+        b"slopademica/browser-session/v1:" + sid_hash.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def initialize_sessions(store):
+    with store.open(True) as db:
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS browser_session (
+                sid_hash TEXT PRIMARY KEY NOT NULL,
+                owner_proof TEXT,
+                passport_digest TEXT,
+                expires INTEGER NOT NULL,
+                CHECK (
+                    (owner_proof IS NOT NULL AND passport_digest IS NULL)
+                    OR
+                    (owner_proof IS NULL AND passport_digest IS NOT NULL)
+                )
+            )
+            """
+        )
+        db.execute(
+            """
+            CREATE INDEX IF NOT EXISTS browser_session_expires
+            ON browser_session(expires)
+            """
+        )
+        db.execute("DELETE FROM browser_session WHERE expires<=?", (now(),))
 
 
 @lru_cache
@@ -65,29 +106,70 @@ def create(store, owner, port=7310):
     origins = (
         {origin} if cf else {f"http://localhost:{port}", f"http://127.0.0.1:{port}"}
     )
-    sessions = {}
+    initialize_sessions(store)
+    cookie_name = f"slop_{port}"
     mutex = threading.Lock()
 
-    def identity(db, token=None):
-        if token is None:
-            token = request.headers.get("Authorization", "").removeprefix("Bearer ")
-            if not token:
-                with mutex:
-                    t = sessions.get(request.cookies.get(f"slop_{port}", ""))
-                    require(t and t[1] > now(), "ログインが必要です", 401)
-                    token = t[0]
-        require(token and token.isascii(), "認証できません", 401)
-        if secrets.compare_digest(token, owner):
-            return dict(owner=True, who="owner", session="console", p="")
+    def owner_identity():
+        return dict(owner=True, who="owner", session="console", p="")
+
+    def passport_identity(db, key_digest):
         key = one(
             db,
             "SELECT * FROM passport WHERE digest=? AND revoked=0 AND expires>?",
-            digest(token),
+            key_digest,
             now(),
         )
         require(key, "キーが無効または期限切れです", 401)
         member(db, key["p"], key["who"])
         return dict(owner=False, who=key["who"], session=key["session"], p=key["p"])
+
+    def token_identity(db, token):
+        require(
+            isinstance(token, str) and token and token.isascii(),
+            "認証できません",
+            401,
+        )
+        if secrets.compare_digest(token, owner):
+            return owner_identity()
+        return passport_identity(db, digest(token))
+
+    def cookie_digest():
+        sid = request.cookies.get(cookie_name, "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", sid):
+            return None
+        return session_digest(sid)
+
+    def browser_identity(db):
+        sid_hash = cookie_digest()
+        require(sid_hash, "ログインが必要です", 401)
+        session = one(
+            db,
+            """
+            SELECT owner_proof, passport_digest
+            FROM browser_session
+            WHERE sid_hash=? AND expires>?
+            """,
+            sid_hash,
+            now(),
+        )
+        require(session, "ログインが必要です", 401)
+        if session["owner_proof"] is not None:
+            expected = owner_session_proof(owner, sid_hash)
+            require(
+                secrets.compare_digest(session["owner_proof"], expected),
+                "ログインが必要です",
+                401,
+            )
+            return owner_identity()
+        return passport_identity(db, session["passport_digest"])
+
+    def identity(db, token=None):
+        if token is None:
+            token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+            if not token:
+                return browser_identity(db)
+        return token_identity(db, token)
 
     @app.before_request
     def protect():
@@ -163,19 +245,35 @@ def create(store, owner, port=7310):
             if boot and now() < boot[1] and key == boot[0]:
                 app.config.pop("BOOT")
                 key = owner
-        with store.open() as db:
-            identity(db, key)
+
         sid = secrets.token_urlsafe(32)
-        with mutex:
-            for k in list(sessions):
-                if sessions[k][1] <= now():
-                    sessions.pop(k)
-            sessions[sid] = (key, now() + 43200)
+        sid_hash = session_digest(sid)
+        with store.open(True) as db:
+            a = token_identity(db, key)
+            issued = now()
+            db.execute(
+                "DELETE FROM browser_session WHERE expires<=?",
+                (issued,),
+            )
+            db.execute(
+                """
+                INSERT INTO browser_session
+                    (sid_hash, owner_proof, passport_digest, expires)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    sid_hash,
+                    owner_session_proof(owner, sid_hash) if a["owner"] else None,
+                    None if a["owner"] else digest(key),
+                    issued + SESSION_SECONDS,
+                ),
+            )
+
         r = jsonify(ok=True)
         r.set_cookie(
-            f"slop_{port}",
+            cookie_name,
             sid,
-            max_age=43200,
+            max_age=SESSION_SECONDS,
             httponly=True,
             samesite="Strict",
             secure=cf,
@@ -184,10 +282,20 @@ def create(store, owner, port=7310):
 
     @app.post("/api/logout")
     def logout():
-        with mutex:
-            sessions.pop(request.cookies.get(f"slop_{port}", ""), None)
+        sid_hash = cookie_digest()
+        if sid_hash:
+            with store.open(True) as db:
+                db.execute(
+                    "DELETE FROM browser_session WHERE sid_hash=?",
+                    (sid_hash,),
+                )
         r = jsonify(ok=True)
-        r.delete_cookie(f"slop_{port}")
+        r.delete_cookie(
+            cookie_name,
+            httponly=True,
+            samesite="Strict",
+            secure=cf,
+        )
         return r
 
     @app.get("/api/view")
