@@ -110,7 +110,7 @@ def checkout_public(repo, folder, env):
             ],
             cwd=folder,
             env={
-                "PATH": env["PATH"],
+                "PATH": os.defpath + os.pathsep + env["PATH"],
                 "HOME": folder,
                 "GIT_CONFIG_NOSYSTEM": "1",
                 "GIT_CONFIG_GLOBAL": os.devnull,
@@ -135,8 +135,60 @@ def research_mcp():
         + json.dumps(sys.executable)
         + ",args="
         + args
-        + ",startup_timeout_sec=25,tool_timeout_sec=60}}"
+        + ',startup_timeout_sec=25,tool_timeout_sec=60,enabled_tools=["read_public","search_papers"],'
+        + 'tools={read_public={approval_mode="approve"},search_papers={approval_mode="approve"}}}}'
     )
+
+
+def cli_failure(error):
+    """Report only exit status and a fixed category. CLI logs may contain the entire prompt."""
+    if isinstance(error, subprocess.TimeoutExpired):
+        return f"CLIの応答待ちが上限（{error.timeout}秒）に達したため終了しました。"
+    if not isinstance(error, subprocess.CalledProcessError):
+        return ""
+    if error.returncode < 0:
+        return f"CLIがシグナル {-error.returncode} で終了"
+    tail = str(error.stderr or "")[-2048:].lower()
+    signals = [
+        (
+            "利用枠・レート",
+            (
+                "rate_limit_exceeded",
+                "usage limit",
+                "too many requests",
+                "exceeded your current quota",
+            ),
+        ),
+        (
+            "認証",
+            (
+                "unauthorized",
+                "invalid_api_key",
+                "token_expired",
+                "authentication failed",
+            ),
+        ),
+        ("モデル", ("model_not_found", "unsupported model")),
+        (
+            "接続",
+            (
+                "stream disconnected",
+                "connection reset",
+                "error sending request",
+                "connection refused",
+                "failed to connect",
+            ),
+        ),
+        (
+            "CLI設定",
+            ("unexpected argument", "error loading config", "invalid value for"),
+        ),
+    ]
+    category = next(
+        (label for label, markers in signals if any(m in tail for m in markers)),
+        "分類不能",
+    )
+    return f"CLI 終了コード {error.returncode} · 推定区分 {category}"
 
 
 def run_model(s, who, role, request, b):
@@ -547,8 +599,7 @@ def process(store, j, s, who, role):
             "実行に失敗しました。接続・認証・モデル設定を確認してください。案内: "
             + type(exc).__name__
         )
-        if isinstance(exc, subprocess.TimeoutExpired):
-            answer = f"CLIの応答待ちが上限（{exc.timeout}秒）に達したため終了しました。"
+        answer = cli_failure(exc) or answer
         if isinstance(exc, httpx.HTTPStatusError):
             answer += " HTTP " + str(exc.response.status_code)
     try:

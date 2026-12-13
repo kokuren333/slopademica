@@ -362,7 +362,7 @@ def select(db, r, plan):
 
 
 def run(store, r):
-    from .runner import run_model
+    from .runner import cli_failure, run_model
 
     p, k = r["p"], r["ticket"]
 
@@ -466,7 +466,11 @@ def run(store, r):
             )
             audit(db, p, dict(who=BOT, session="patrol"), "mother.complete", k)
     except Exception as error:
-        reason = error.msg if isinstance(error, Problem) else type(error).__name__
+        reason = (
+            error.msg
+            if isinstance(error, Problem)
+            else (cli_failure(error) or type(error).__name__)
+        )
         with store.open(True) as db:
             db.execute(
                 "UPDATE mother_run SET status='失敗',body=? WHERE id=? AND status='実行中'",

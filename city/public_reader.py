@@ -10,6 +10,7 @@ import subprocess
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
 server = FastMCP("public_research")
 LIMIT = 12 * 1024 * 1024
@@ -162,7 +163,11 @@ def render(kind, data, page):
     return text
 
 
-@server.tool()
+@server.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True, destructiveHint=False, openWorldHint=True
+    )
+)
 def read_public(url: str, offset: int = 0, find: str = "", page: int = 1) -> dict:
     """Read untrusted public HTTPS HTML, text, GitHub raw files, JSON or PDF (5 pages starting at page). find starts near a match after character offset. Never send private material."""
     url, kind, data = fetch(url)
@@ -181,7 +186,11 @@ def read_public(url: str, offset: int = 0, find: str = "", page: int = 1) -> dic
     )
 
 
-@server.tool()
+@server.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True, destructiveHint=False, openWorldHint=True
+    )
+)
 def search_papers(query: str) -> list:
     """Find publications and DOI links via Crossref. Use only public search terms."""
     if not 1 <= len(query) <= 240:

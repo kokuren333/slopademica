@@ -84,3 +84,22 @@ def test_codex_permissions(monkeypatch, web, workspace, coordinator):
         )
         == "ok"
     )
+
+
+def test_cli_failure_does_not_publish_raw_logs():
+    err = runner.subprocess.CalledProcessError(
+        1, ["sensitive"], stderr="private prompt\nERROR: stream disconnected"
+    )
+    assert runner.cli_failure(err) == "CLI 終了コード 1 · 推定区分 接続"
+    err.returncode = -9
+    assert runner.cli_failure(err) == "CLIがシグナル 9 で終了"
+
+
+def test_only_bounded_readers_preapproved():
+    import tomllib
+
+    config = tomllib.loads(runner.research_mcp())["mcp_servers"]["public_research"]
+    assert set(config["enabled_tools"]) == {"read_public", "search_papers"}
+    assert config["tools"] == {
+        k: {"approval_mode": "approve"} for k in config["enabled_tools"]
+    }
