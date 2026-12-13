@@ -48,3 +48,6 @@ CREATE TABLE IF NOT EXISTS warmed(root TEXT PRIMARY KEY,until INTEGER);
 CREATE INDEX IF NOT EXISTS thread_replies ON message(parent,created);
 CREATE INDEX IF NOT EXISTS thread_jobs ON job(root,state);
 CREATE INDEX IF NOT EXISTS thread_decisions ON approval(root,state);
+
+CREATE TABLE IF NOT EXISTS github_repo(p TEXT PRIMARY KEY,repo TEXT,repo_id TEXT,private INTEGER);
+CREATE TABLE IF NOT EXISTS github_work(job TEXT PRIMARY KEY,p TEXT,repo TEXT,base TEXT,default_branch TEXT,path TEXT,title TEXT,tree TEXT,mode TEXT,created INTEGER,sha TEXT DEFAULT '',pr INTEGER,authors TEXT DEFAULT '[]');

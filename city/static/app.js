@@ -32,7 +32,11 @@ const person=k=>find('person',k)||{name:'退出済み',color:'#556776',id:k}
 const mem=k=>v.member.find(m=>m.who===k)
 const service=k=>find('service',k)
 const role=k=>mem(k)?.role||person(k).role
-const ava=(k,mini=false)=>`<span class="avatar ${mini?'mini':''}" style="background:${esc(person(k).color)}">${esc(person(k).name.slice(0,2))}</span>`
+function ava(k,mini=false){
+ const pic=find('profiles',k)?.portrait
+ const style=pic?'background-image:url(/static/avatars/'+pic.sheet+'.webp);'+pic.style:''
+ return `<span class="avatar ${mini?'mini':''}" style="background-color:${esc(person(k).color)};${style}" aria-hidden="true">${pic?'':esc(person(k).name.slice(0,2))}</span>`
+}
 const join=xs=>xs.join('')||'<div class="empty">まだありません</div>'
 function toast(msg){
  if($('modal').open){$('feedback').textContent=msg;return}
@@ -102,7 +106,7 @@ function side(){
  let run=v.job.filter(j=>j.state==='running').length
  $('side').innerHTML=`<div class="brand"><img src="/static/mark.svg">Slopademica</div>${btn('projects',`<span class="space ellipsis">${esc(project.name)}</span>⌄`,'','project')}
  ${nav('people','◎','研究員名簿',v.member.length-1)}${nav('jobs','◫','タスク',run||'')}${nav('approvals','◇','判断待ち',v.approval.filter(t=>t.state==='pending').length||'')}${nav('notes','◇','知見ノート')}${nav('assets','▱','共有ファイル')}${nav('archives','◴','保管したログ',v.archives.length||'')}
- ${v.me.owner?nav('schedules','◷','定期実行',v.schedule.filter(x=>x.enabled).length||'')+nav('services','⚙','サービス・モデル')+nav('tokens','⚿','認証・セッション'):''}
+ ${v.me.owner?nav('schedules','◷','定期実行',v.schedule.filter(x=>x.enabled).length||'')+nav('services','⚙','サービス・モデル')+nav('github','⑂','GitHub')+nav('tokens','⚿','認証・セッション'):''}
  <div class="bar heading">チャンネル ${v.me.owner?btn('newChannel','＋','','count'):''}</div>
  ${v.channel.map(x=>{const unread=v.message.filter(m=>m.c===x.id&&m.seq>(v.seen.find(z=>z.c===x.id)?.last||0)&&m.who!==v.me.who).length;return btn('channel',`<span class="icon">#</span><span class="space ellipsis">${esc(x.name)}</span>${unread&&x.id!==c?`<b class="count">${unread}</b>`:''}`,x.id,x.id===c?'active':'')}).join('')}
  <div class="heading">ワークスペース</div>${v.me.owner?nav('startup','◉',v.yolo?'YOLO 自動承認':'起動・承認モード')+nav('rate','◷','派生レート',v.rate.used+'/'+v.rate.limit)+nav('settings','◈','プロジェクト設定')+nav('audit','≡','操作履歴'):''}
@@ -230,6 +234,7 @@ function filter(title,arr,fn,more=''){
 const close=()=>$('modal').close()
 async function refresh(op,d){await act(op,d);close();await load()}
 async function click(a,id){
+ if(a==='github'||a.startsWith('gh'))return github(a,id)
  if(a==='archives'){
  const days=v.system?.archive_days
  return filter('保管したログ',v.archives.map(t=>({...t,...find('message',t.root)})),t=>btn('restore',esc(t.author)+' · '+dt(t.created)+'<p>'+esc(t.body)+'</p>原文を復元',t.root,'card'),'<p>'+ (v.me.owner?(days?'自動保管 · 最終更新から'+days+'日後':'自動保管はオフ'):'')+'　検索対象は先頭160文字です。復元後は7日間以上、全文を手元に保持します。</p>')
@@ -269,7 +274,7 @@ async function click(a,id){
  return filter(all?'都市全体':a==='pick'?'メンション':'メンバー',pool().map(t=>person(t.who)).filter(t=>all||mem(t.id)).map(t=>({...t,role:role(t.id),profile:find('profiles',t.id)})),t=>row(t.id,a==='pick'?'mention':'person',mem(t.id)?'':'＋'),a==='people'?btn('directory','都市全体から呼ぶ')+(owner?btn('editPerson','＋ 人間・AIを追加'):''):'')
  }
  if(a==='memory')return form('引き継ぎ · '+x.name,'memory',[['body','この案件で継続する決定・制約・残課題（共有）',v.memory.find(t=>t.who===id)?.body,'area']],{who:id})
- if(a==='person')return modal('@'+x.name,`<p>${ava(id)} ${esc(role(id))} ${tag(x.kind==='agent'?'AI':'人間')} ${owner?tag(service(m?.service||v.guest_service)?.name):''}</p>`+(z?`<small>架空の研究員 · ${esc(z.lab)}</small><h2>${esc(z.full)}　${esc(z.age)}歳 · ${esc(z.base)}</h2><p>${esc(z.bio)}</p><p>${esc(z.story)}</p><h3>判断と対話</h3><p>${esc(z.habit)}</p><blockquote>「${esc(z.voice)}」</blockquote>`:'')+`<p>${esc(x.brief??z?.lens)}</p>`+(m||x.kind==='agent'?btn('mention','@ 呼び出す',id,'primary'):'')+(owner&&x.kind?(id!=='owner'?btn('membership',m?'担当・所属の変更':'固定メンバーに追加',id):'')+btn('editPerson','プロフィール編集',id)+(x.kind==='agent'?btn('memory','引き継ぎ',id):''):''))
+ if(a==='person')return modal('@'+x.name,`<p class="portrait-head">${ava(id)} ${esc(role(id))} ${tag(x.kind==='agent'?'AI':'人間')} ${owner?tag(service(m?.service||v.guest_service)?.name):''}</p>`+(z?`<small>架空の研究員 · ${esc(z.lab)}</small><h2>${esc(z.full)}　${esc(z.age)}歳 · ${esc(z.base)}</h2><p>${esc(z.bio)}</p><p>${esc(z.story)}</p><h3>判断と対話</h3><p>${esc(z.habit)}</p><blockquote>「${esc(z.voice)}」</blockquote>`:'')+`<p>${esc(x.brief??z?.lens)}</p>`+(m||x.kind==='agent'?btn('mention','@ 呼び出す',id,'primary'):'')+(owner&&x.kind?(id!=='owner'?btn('membership',m?'担当・所属の変更':'固定メンバーに追加',id):'')+btn('editPerson','プロフィール編集',id)+(x.kind==='agent'?btn('memory','引き継ぎ',id):''):''))
  if(a==='emoji')return modal('リアクション',['👍','🔍','❤️','✅'].map(t=>btn('react',t,id+':'+t)).join(''))
  if(a==='react'){let [k,value]=id.split(':');return refresh('react',{id:k,value})}
  if(a==='search')return filter('投稿を検索',v.message.slice().reverse(),t=>btn('goto',esc(t.author)+' · '+dt(t.created)+'<p>'+esc(t.body.slice(0,240))+'</p>',t.id,'card'))
@@ -283,9 +288,13 @@ async function click(a,id){
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)click(b.dataset.a,b.dataset.id).catch(err=>toast(err.message))})
 $('entry').onsubmit=async e=>{e.preventDefault();try{await api('login',{token:$('secret').value.trim()});$('secret').value='';await load()}catch(e){$('error').textContent=e.message}}
 async function init(){
+ const callback=new URLSearchParams(location.search)
  const key=new URLSearchParams(location.hash.slice(1)).get('boot')
  history.replaceState(null,'',location.pathname)
  try{if(key)await api('login',{token:key});await load()}catch(e){$('login').hidden=false;if(key||!e.message.includes('ログイン'))$('error').textContent=e.message}
+ if(v?.me.owner&&callback.has('code')&&callback.has('state')){
+ try{await gh('exchange',{state:callback.get('state'),code:callback.get('code')});await github('github')}catch(e){toast(e.message)}
+ }
  setInterval(()=>{if(v&&!busy&&!$('modal').open&&!document.hidden)load().catch(e=>toast(e.message))},3500)
 }
 init()

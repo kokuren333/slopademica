@@ -8,10 +8,12 @@ def main():
         "command",
         choices=[
             "serve",
+            "connect",
             "key",
             "view",
             "do",
             "mcp",
+            "github",
             "backup",
             "archive",
             "sync-r2",
@@ -23,6 +25,7 @@ def main():
         default="serve",
     )
     parser.add_argument("--port", type=int, default=7310)
+    parser.add_argument("--ssh", help="SSH destination for connect")
     parser.add_argument("--open", action="store_true")
     parser.add_argument("--project", default="")
     parser.add_argument("--output")
@@ -36,15 +39,26 @@ def main():
     parser.add_argument("--limit", type=int, default=100)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    if args.command=="connect":
+        from .connect import connect
+        return connect(args.ssh,args.port)
     if args.yolo and args.command != "serve":
         parser.error("--yolo requires serve")
-    if args.command in ["mcp", "view", "do"]:
+    if args.command in ["mcp", "view", "do", "github"]:
         from .bridge import call, launch
 
         if args.command == "mcp":
             return launch()
-        data = json.load(sys.stdin) if args.command == "do" else None
-        print(json.dumps(call(args.project, data), ensure_ascii=False, indent=2))
+        data = json.load(sys.stdin) if args.command in ("do", "github") else None
+        print(
+            json.dumps(
+                call(
+                    args.project, data, "github" if args.command == "github" else "do"
+                ),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return
     if args.command not in ("key", "backup"):
         from .credentials import load

@@ -140,6 +140,21 @@ def create(store, owner, port=7310):
     def home():
         return app.send_static_file("index.html")
 
+    @app.post("/api/boot")
+    def issue_boot():
+        require(
+            not cf
+            and secrets.compare_digest(
+                request.headers.get("Authorization", ""), "Bearer " + owner
+            ),
+            "オーナー専用です",
+            403,
+        )
+        boot = secrets.token_urlsafe(32)
+        with mutex:
+            app.config["BOOT"] = (boot, now() + 60)
+        return jsonify(boot=boot)
+
     @app.post("/api/login")
     def login():
         key = request.json.get("token", "")
@@ -158,7 +173,12 @@ def create(store, owner, port=7310):
             sessions[sid] = (key, now() + 43200)
         r = jsonify(ok=True)
         r.set_cookie(
-            f"slop_{port}", sid, max_age=43200, httponly=True, samesite="Strict", secure=cf
+            f"slop_{port}",
+            sid,
+            max_age=43200,
+            httponly=True,
+            samesite="Strict",
+            secure=cf,
         )
         return r
 
@@ -312,4 +332,7 @@ def create(store, owner, port=7310):
             r.headers["Content-Disposition"] = "attachment"
         return r
 
+    from .github import register
+
+    register(app, store, identity, origin)
     return app

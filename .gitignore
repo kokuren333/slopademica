@@ -26,3 +26,5 @@ r2.json
 *.local
 backups/
 snapshots/
+
+github-app.json
