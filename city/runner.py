@@ -238,7 +238,7 @@ def run_model(s, who, role, request, b):
             encoding="utf8",
             errors="replace",
             capture_output=True,
-            timeout=240,
+            timeout=min(900, max(1, b.get("deadline", now() + 900) - now())),
             check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
@@ -413,6 +413,7 @@ def process(store, j, s, who, role):
             b = one(db, "SELECT * FROM branch WHERE job=?", j["id"]) or {}
             from .actions import shared_context
 
+            b["deadline"] = j["deadline"]
             b["briefing"] = shared_context(db, j["p"])
             b["memory"] = "" if b.get("mode") == "github" else continuity(db, j)
             if autonomous(db, j["p"]) and b.get("mode") != "github":
@@ -474,6 +475,8 @@ def process(store, j, s, who, role):
             "実行に失敗しました。接続・認証・モデル設定を確認してください。案内: "
             + type(exc).__name__
         )
+        if isinstance(exc, subprocess.TimeoutExpired):
+            answer = f"CLIの応答待ちが上限（{exc.timeout}秒）に達したため終了しました。"
         if isinstance(exc, httpx.HTTPStatusError):
             answer += " HTTP " + str(exc.response.status_code)
     try:

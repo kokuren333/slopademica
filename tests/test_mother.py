@@ -53,7 +53,7 @@ def test_project_authority(w):
     assert "mother" not in w.view(guest)
     w.do("mother", minutes=0, status=400)
     w.do("mother", fanout=500, status=400)
-    w.do("mother", cap=-1, status=400)
+    w.do("mother", cap=-2, status=400)
     assert not w.view()["mother"]["enabled"]
 
 
@@ -172,3 +172,15 @@ def test_development_order(w, monkeypatch):
 def test_manifest_brand():
     name = manifest("http://localhost")["manifest"]["name"]
     assert "135himiko" in name and len(name) <= 34
+
+
+def test_project_unlimited_still_obeys_shared_rate(w):
+    w.do("budget", limit=-1, seconds=600)
+    w.do("mother", cap=-1, enabled=True)
+    assert w.view()["mother"]["cap"] == -1
+    with w.store.open(True) as db:
+        r = {"p": w.project, "cap": -1}
+        assert mother.available(db, r) == float("inf")
+        assert mother.available(db, {**r, "cap": 12}) == 12
+    w.do("budget", limit=0, seconds=600)
+    assert pull(w) is None

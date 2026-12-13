@@ -80,7 +80,7 @@ def configure(db, p, d):
     get(db, "channel", c, p)
     minutes, fanout, cap = [int(d.get(k, r[k])) for k in ("minutes", "fanout", "cap")]
     require(
-        1 <= minutes <= 1440 and 0 <= fanout <= 12 and 1 <= cap <= 500,
+        1 <= minutes <= 1440 and 0 <= fanout <= 12 and (cap == -1 or 1 <= cap <= 500),
         "巡回間隔・起動人数・24時間枠を確認してください",
     )
     goal = d.get("goal", r["goal"])
@@ -165,6 +165,16 @@ def snapshot(db, p):
         messages=msg,
         jobs=jobs,
         notes=notes,
+        quests=rows(
+            db,
+            "SELECT id,title,substr(criteria,1,180) criteria FROM quests WHERE p=? AND state='open' ORDER BY rowid DESC LIMIT 10",
+            p,
+        ),
+        challenges=rows(
+            db,
+            "SELECT id,quest,note,version,substr(body,1,200) body FROM reviews WHERE p=? AND answered=0 AND kind!='replicate' ORDER BY rowid DESC LIMIT 10",
+            p,
+        ),
         head=head,
         pending=rows(
             db, "SELECT question FROM approval WHERE p=? AND state='pending' LIMIT 5", p
@@ -179,10 +189,12 @@ def snapshot(db, p):
 
 def available(db, r):
     q = budget(db)
-    return min(
-        r["cap"] - usage(db, r["p"]),
-        q["limit"] - q["used"] if q["limit"] >= 0 else r["cap"],
-    )
+    limits = []
+    if r["cap"] >= 0:
+        limits.append(r["cap"] - usage(db, r["p"]))
+    if q["limit"] >= 0:
+        limits.append(q["limit"] - q["used"])
+    return min(limits, default=float("inf"))
 
 
 def claim(db, t):
@@ -243,7 +255,9 @@ def claim(db, t):
         p,
     )
     info["briefing"] = briefing(db, p)
-    info["left"] = available(db, r)
+    info["left"] = (
+        available(db, r) if r["cap"] >= 0 or budget(db)["limit"] >= 0 else "無制限"
+    )
     info["recent"] = rows(
         db,
         "SELECT substr(body,1,700) summary FROM mother_run WHERE p=? AND status='完了' ORDER BY rowid DESC LIMIT 2",

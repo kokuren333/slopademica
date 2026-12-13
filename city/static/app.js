@@ -13,6 +13,7 @@ function commands(){
 
 /people　研究員名簿
 /jobs　タスク一覧
+/quests　研究クエスト
 /notes　知見ノート
 /search　全体検索
 /help　この案内</div>`+btn('startSplit','分身の依頼を書く','','primary'))
@@ -78,6 +79,7 @@ function md(input,folded=false){
    a.target='_blank';a.rel='noopener noreferrer'
   }
  }catch{node.textContent=s}
+ renderMathSafe(node)
  const html=node.outerHTML
  if(rendered.size>=200)rendered.delete(rendered.keys().next().value)
  rendered.set(key,html)
@@ -118,7 +120,7 @@ function side(){
  let run=v.job.filter(j=>j.state==='running').length
  $('side').innerHTML=`<div class="brand"><img src="/static/mark.svg">Slopademica</div>${btn('projects',`<span class="space ellipsis">${esc(project.name)}</span>⌄`,'','project')}
  ${motherBadge()}
- ${nav('people','◎','研究員名簿',v.member.length-1)}${nav('jobs','◫','タスク',run||'')}${nav('approvals','◇','判断待ち',v.approval.filter(t=>t.state==='pending').length||'')}${nav('briefing','◎','プロジェクト方針')}${nav('commits','⑂','共有コミット')}${nav('notes','◇','知見ノート')}${nav('assets','▱','共有ファイル')}${nav('archives','◴','保管したログ',v.archives.length||'')}
+ ${nav('people','◎','研究員名簿',v.member.length-1)}${nav('jobs','◫','タスク',run||'')}${nav('approvals','◇','判断待ち',v.approval.filter(t=>t.state==='pending').length||'')}${nav('briefing','◎','プロジェクト方針')}${nav('commits','⑂','共有コミット')}${nav('quests','△','研究クエスト',v.quests.filter(x=>x.state==='open').length||'')}${nav('notes','◇','知見ノート')}${nav('assets','▱','共有ファイル')}${nav('archives','◴','保管したログ',v.archives.length||'')}
  ${v.me.owner?nav('schedules','◷','定期実行',v.schedule.filter(x=>x.enabled).length||'')+nav('services','⚙','サービス・モデル')+nav('github','⑂','GitHub')+nav('tokens','⚿','認証・セッション'):''}
  <div class="bar heading">チャンネル ${v.can_research?btn('newChannel','＋','','count'):''}</div>
  ${v.channel.map(x=>{const unread=v.message.filter(m=>m.c===x.id&&m.seq>(v.seen.find(z=>z.c===x.id)?.last||0)&&m.who!==v.me.who).length;return btn('channel',`<span class="icon">#</span><span class="space ellipsis">${esc(x.name)}</span>${unread&&x.id!==c?`<b class="count">${unread}</b>`:''}`,x.id,x.id===c?'active':'')}).join('')}
@@ -214,7 +216,7 @@ $('compose').onsubmit=async e=>{
  let parts,cmd=content.match(/^\/(\w+)(?:\s+|$)/)
  if(cmd){
  const name=cmd[1]
- if(['help','people','jobs','notes','search'].includes(name)){body.value='';$('suggest').hidden=true;return name==='help'?commands():click(name,'')}
+ if(['help','people','jobs','notes','quests','search'].includes(name)){body.value='';$('suggest').hidden=true;return name==='help'?commands():click(name,'')}
  if(!['fork','ask','work'].includes(name)||!(name==='fork'?v.me.owner:v.can_research))throw Error('/help で利用できる操作を確認してください')
  content=content.slice(cmd[0].length)
  if(name==='fork'){
@@ -247,6 +249,7 @@ function filter(title,arr,fn,more=''){
 const close=()=>$('modal').close()
 async function refresh(op,d){await act(op,d);close();await load()}
 async function click(a,id){
+ if(a==='quests'||/^q[A-Z]/.test(a))return studyAction(a,id)
  if(a==='mother'||(a==='person'&&id==='135himiko'))return v.me.owner?motherPanel():modal('135himiko','研究都市の統括コンピュータ · Astra high')
  if(['briefing','commits','sync','evidence','cite','unarchive','forget'].includes(a))return discovery(a,id)
  if(a==='github'||a.startsWith('gh'))return github(a,id)
@@ -326,6 +329,11 @@ function form(title,op,fields,data={},then){
  try{
  let d=Object.fromEntries(new FormData(f))
  for(let x of f.querySelectorAll('input[type=checkbox]'))d[x.name]=x.checked
+ if(op==='note'){
+  d.responses=new FormData(f).getAll('response');delete d.response
+  if(d.confidence==='')delete d.confidence
+  else d.confidence=Number(d.confidence)
+ }
  let r=await act(op,{...data,...d});close()
  await load(op==='project'?r.id:p)
  if(then)await then(r)
@@ -362,9 +370,9 @@ function manage(a,id){
 }
 function tasks(a,id){
  const o=v.me.owner,j=find('job',id),n=v.note.filter(x=>x.id===id).at(-1)
- if(a==='notes')return filter('知見ノート',v.note.slice().reverse().filter((x,i,r)=>r.findIndex(t=>t.id===x.id)===i),x=>btn('note',esc(x.title)+' · v'+x.version,x.id,'row'),btn('write','＋ 新規ノート')+btn('searchNotes','ノート横断検索'))
+ if(a==='notes')return filter('知見ノート',v.note.slice().reverse().filter((x,i,r)=>r.findIndex(t=>t.id===x.id)===i),x=>btn('note',esc(x.title)+' · v'+x.version+studyBadge(x),x.id,'row'),btn('write','＋ 新規ノート')+btn('searchNotes','ノート横断検索'))
  if(a==='searchNotes')return openExplorer(true)
- if(a==='note')return modal(n.title,(o||n.who===v.me.who?btn('write','改訂',id):'')+v.note.filter(t=>t.id===id).reverse().map(t=>`<div class="card"><small>v${t.version} ${btn('evidence','根拠と引用', [p,'note',id,t.version].join('/'))} · ${dt(t.created)} · ${esc(t.source)}</small><div class="copy">${md(t.body)}</div></div>`).join(''))
+ if(a==='note')return modal(n.title,btn('write','共同改訂',id)+v.note.filter(t=>t.id===id).reverse().map(studyHistory).join(''))
  if(a==='memo'||a==='write'){
  let t=a==='memo'?find('message',id):n
  return writeNote(t,n,a==='memo')

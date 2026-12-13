@@ -23,7 +23,7 @@ async function openEvidence(ref){
  `<h3>根拠 ${refs.length}</h3>${refs.map(evidenceButton).join('')}<h3>この版を引用したノート ${backlinks.length}</h3>${backlinks.map(evidenceButton).join('')}`)
  }catch(e){toast(e.message)}
 }
-async function writeNote(t,n,fromMessage){
+async function writeNote(t,n,fromMessage,quest){
  const refs=new Map(sources)
  if(n){
  const data=await api('search',{p,ref:[p,'note',n.id,n.version].join('/')})
@@ -31,7 +31,7 @@ async function writeNote(t,n,fromMessage){
  }
  if(fromMessage)refs.set([p,'message',t.id,0].join('/'),t.author)
  const data={id:n?.id||'',version:n?.version,refs:[...refs.keys()]}
- form('知見ノート','note',[['title','タイトル',t?.title||t?.body.slice(0,40)],['body','本文',t?.body,'area'],['source','出典の補足',t?.source||'']],data,()=>sources.clear())
+ studyEditor(t,n,data,quest)
  const box=document.createElement('div')
  $('fields').prepend(box)
  function draw(){

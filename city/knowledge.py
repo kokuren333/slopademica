@@ -7,6 +7,7 @@ from .actions import authorize_actor
 KINDS = ("message", "note", "job", "judgment", "approval", "asset", "commit")
 QUERY = """SELECT e.*,p.name project,coalesce(c.name,'') channel,coalesce(u.name,'') author,
     a.root IS NOT NULL archived FROM evidence e
+    LEFT JOIN quality q ON e.kind='note' AND q.note=e.id AND q.p=e.p AND q.version=e.version
     JOIN project p ON p.id=e.p
     LEFT JOIN channel c ON c.id=e.c AND c.p=e.p
     LEFT JOIN person u ON u.id=e.who
@@ -170,7 +171,9 @@ def search(db, a, d):
             return all(t in haystack for t in terms)
 
         db.create_function("includes", -1, includes)
-        clauses.append("includes(e.title,e.body,e.id,e.who,u.name,p.name,c.name)")
+        clauses.append(
+            "includes(e.title,e.body,e.id,e.who,u.name,p.name,c.name,q.status,q.evidence,q.novelty,q.prior,q.sources,q.reason)"
+        )
     sql = (
         QUERY
         + " AND ".join(clauses)

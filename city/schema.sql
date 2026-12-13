@@ -80,3 +80,10 @@ CREATE TABLE IF NOT EXISTS mother(
 CREATE TABLE IF NOT EXISTS mother_run(id TEXT PRIMARY KEY,p TEXT,created INTEGER,status TEXT,body TEXT DEFAULT '',sha TEXT DEFAULT '',pr INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS mother_recent ON mother_run(p,created);
 CREATE INDEX IF NOT EXISTS call_time ON calls(created);
+
+CREATE TABLE IF NOT EXISTS quests(id TEXT PRIMARY KEY,p TEXT,c TEXT,who TEXT,title TEXT,body TEXT,criteria TEXT,novelty TEXT,prior TEXT,sources TEXT,state TEXT,created INTEGER);
+CREATE TABLE IF NOT EXISTS participants(p TEXT,quest TEXT,who TEXT,created INTEGER,PRIMARY KEY(quest,who));
+CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY,p TEXT,quest TEXT,note TEXT,version INTEGER,who TEXT,kind TEXT,body TEXT,method TEXT,outcome TEXT,sources TEXT,created INTEGER,answered INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS review_note ON reviews(p,quest,note,version);
+CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,p TEXT,quest TEXT,who TEXT,kind TEXT,body TEXT,sources TEXT,created INTEGER,note TEXT,version INTEGER);
+CREATE TABLE IF NOT EXISTS quality(p TEXT,note TEXT,version INTEGER,quest TEXT,status TEXT,confidence INTEGER,evidence TEXT,novelty TEXT,prior TEXT,sources TEXT,reason TEXT,PRIMARY KEY(note,version));

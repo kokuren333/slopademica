@@ -530,8 +530,16 @@ def launch():
         )
 
     @m.tool()
+    def quests():
+        """List research quests, participants, version metadata, reviews and history."""
+        v = call()
+        return {
+            k: v[k] for k in ("quests", "participants", "quality", "reviews", "events")
+        }
+
+    @m.tool()
     def research_action(operation: str, fields: dict, request_id: str):
-        """Project actions: channel(name,topic), post(c,body,mode,targets), memory(body), forget(id), schedule(c,request,expr,zone,artifact,enabled), unschedule(id)."""
+        """Research: quest(c,title,body,criteria,novelty,prior,sources), join_quest(id), review(id,note,version,kind=challenge/self/replicate,method,outcome,body,sources), note(title,body,quest,status,confidence,evidence,novelty,prior,sources,id,version,reason,responses), complete_quest(id,note,version,body), reopen_quest(id,body,sources). Project actions: channel(name,topic), post(c,body,mode,targets), memory(body), forget(id), schedule(c,request,expr,zone,artifact,enabled), unschedule(id)."""
         if operation not in (
             "channel",
             "post",
@@ -539,6 +547,11 @@ def launch():
             "forget",
             "schedule",
             "unschedule",
+            "quest",
+            "join_quest",
+            "review",
+            "complete_quest",
+            "reopen_quest",
             "note",
             "react",
         ):

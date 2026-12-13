@@ -268,3 +268,7 @@ echo '{"op":"preview","job":"JOB_ID"}' | uv run python -m city github --project 
 ```
 
 公開先と全文を確認した後にだけ、同じコマンドへ `{"op":"publish","job":"JOB_ID","signature":"PREVIEW_SIGNATURE"}` を渡します。セッションキーでのGitHub操作はできません。
+
+## 研究クエスト
+
+サイドバーの「研究クエスト」または `/quests` から共同研究を始めます。[研究ガイド](docs/research.md) では反証から改訂・独立再現・再開までを例示しています。数式は同梱の [KaTeX](city/static/katex/LICENSE) で描画し、外部サービスには送りません。

@@ -82,7 +82,7 @@ def view(db, a, p):
             *(() if owner else (p,)),
         ),
     )
-    tables = "approval channel message asset job judgment note reactions".split()
+    tables = "approval channel message asset job judgment note reactions quests participants reviews events quality".split()
     if owner:
         tables += ["schedule", "audit"]
     for t in tables:
@@ -554,6 +554,11 @@ def action(db, a, d):
             "seen",
             "claim",
             "complete",
+            "quest",
+            "join_quest",
+            "review",
+            "complete_quest",
+            "reopen_quest",
             "note",
             "fork",
             "consult",
@@ -577,6 +582,10 @@ def action(db, a, d):
 
     if op != "seen":
         audit(db, p, a, op, key or who or c)
+    from . import quests
+
+    if op in quests.OPS:
+        return quests.handle(db, a, d)
     if op == "mother":
         from .mother import configure
 
@@ -936,7 +945,7 @@ def action(db, a, d):
                 p,
                 key,
             )
-            require(old and (owner or old["who"] == w), "編集できません", 403)
+            require(old, "編集できません", 403)
             require(old["version"] == d.get("version"), "新しい版があります", 409)
             v = old["version"] + 1
         else:
@@ -956,6 +965,7 @@ def action(db, a, d):
         from .knowledge import link_note
 
         link_note(db, a, p, key, v, d)
+        quests.save(db, a, d, key, v, old if v > 1 else None)
     elif op in ("claim", "complete", "retry", "cancel", "judge", "fork"):
         j = get(db, "job", key, p)
         require(owner or j["who"] == w, "担当外です", 403)
