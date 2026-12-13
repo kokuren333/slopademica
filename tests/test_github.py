@@ -1,5 +1,6 @@
 import hashlib
 import json
+import subprocess
 
 import pytest
 
@@ -20,32 +21,36 @@ def workspace(tmp_path, monkeypatch):
     def request(path, token="", body=None, missing=False):
         w.calls.append((path, body))
         if path.startswith("/app-manifests/"):
-            return dict(
-                id=12,
-                slug=w.slug,
-                owner={"login": "example"},
-                permissions=gh.PERMS,
-                pem="fixture",
-            )
+            return {
+                "id": 12,
+                "slug": w.slug,
+                "owner": {"login": "example"},
+                "permissions": gh.PERMS,
+                "pem": "fixture",
+            }
         if path.endswith("/installation"):
             return {"id": 42}
         if path.endswith("access_tokens"):
             assert body["repositories"] == ["demo"]
             return {"token": "test-token"}
         if path == "/repos/" + w.repo:
-            return dict(
-                full_name=w.repo,
-                archived=False,
-                default_branch="main",
-                private=True,
-                id=7,
-            )
+            return {
+                "full_name": w.repo,
+                "archived": False,
+                "default_branch": "main",
+                "private": True,
+                "id": 7,
+            }
         if path.endswith("/heads/main"):
             return {"object": {"sha": w.tip}}
         if "/git/commits/" in path:
             return {"tree": {"sha": "old"}}
         if path.endswith("/git/trees/old"):
-            return {"tree": [dict(path="hello.py", mode="100644", size=10, sha="abc")]}
+            return {
+                "tree": [
+                    {"path": "hello.py", "mode": "100644", "size": 10, "sha": "abc"}
+                ]
+            }
         if path.endswith("/git/blobs/abc"):
             return {"content": "cHJpbnQoMSkK"}
         if "/heads/slopademica/" in path:
@@ -154,8 +159,13 @@ def test_private_pr_review_permissions(workspace, monkeypatch):
         return api(path, token, body, missing)
 
     monkeypatch.setattr(gh, "api", request)
+    with w.store.open(True) as db:
+        db.execute(
+            "INSERT OR REPLACE INTO mother(p,enabled) VALUES (?,1)", (w.project,)
+        )
     with w.store.open() as db:
         for key, value in {
+            "private_id": "7",
             "home": home,
             "root": home,
             "queue": receipts,
@@ -253,3 +263,81 @@ def test_multiple_files(workspace):
     w.gh("publish", job=job, signature=preview["signature"])
     tree = next(body for path, body in w.calls if path.endswith("/git/trees"))
     assert [e["path"] for e in tree["tree"]] == ["hello.py", "tests/test_hello.py"]
+
+
+@pytest.mark.parametrize("private_id", ["", "8"])
+def test_private_queue_requires_matching_opt_in(workspace, monkeypatch, private_id):
+    from city import lean_queue as queue
+
+    w = workspace
+    repo = gh.Repo(w.store.home / "github-app.json", w.repo)
+    monkeypatch.setattr(queue, "private_id", private_id)
+    with pytest.raises(Problem):
+        queue.check_target(repo)
+
+
+def test_legacy_candidate_is_not_replayed(workspace, monkeypatch):
+    from city import lean_queue as queue
+
+    w = workspace
+    path = w.store.home / "candidate.patch"
+    path.write_text("old patch")
+    job = finished(w)
+    with w.store.open(True) as db:
+        db.execute("UPDATE job SET origin='himiko:old' WHERE id=?", (job,))
+        for key, value in {
+            "queue": w.store.home,
+            "project": w.project,
+            "db": db,
+            "first_job": 1000,
+        }.items():
+            monkeypatch.setattr(queue, key, value, raising=False)
+        queue.candidate(job, path)
+
+
+def test_private_sync_requires_clean_main(workspace, monkeypatch):
+    from city import lean_queue as queue
+
+    w = workspace
+    checkout = w.store.home / "main"
+    checkout.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-C", checkout, *args], text=True
+        ).strip()
+
+    git("init", "-q", "-b", "main")
+    git(
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "Initial",
+    )
+    w.tip = git("rev-parse", "HEAD")
+    with w.store.open(True) as db:
+        db.execute(
+            "INSERT OR REPLACE INTO mother(p,enabled) VALUES (?,1)", (w.project,)
+        )
+        for key, value in {
+            "home": w.store.home,
+            "name": w.repo,
+            "private_id": "7",
+            "project": w.project,
+            "db": db,
+            "checkout": checkout,
+        }.items():
+            monkeypatch.setattr(queue, key, value, raising=False)
+        queue.sync_private()
+        git("switch", "-q", "-c", "work")
+        with pytest.raises(Problem):
+            queue.sync_private()
+        git("switch", "-q", "main")
+        (checkout / "notes.txt").write_text("uncommitted")
+        with pytest.raises(Problem):
+            queue.sync_private()
+        assert git("rev-parse", "HEAD") == w.tip

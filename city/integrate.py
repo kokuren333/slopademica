@@ -45,11 +45,13 @@ def verify(repo, name, number, head, base):
     require(repo.head() == base, "基準変更のため再検証が必要です")
 
 
-def merge(db, home, project, name, number, head, base):
+def merge(db, home, project, name, number, head, base, *, private=None):
     require(number > 0 and all(re.fullmatch("[0-9a-f]{40}", x) for x in (head, base)))
     rid = authorized(db, project, name, number, head, base)
     repo = Repo(home / "github-app.json", name, True)
     require(repo.repo_id == rid)
+    if private is not None:
+        require(repo.private == private)
     verify(repo, name, number, head, base)
     require(authorized(db, project, name, number, head, base) == rid)
     result = api(

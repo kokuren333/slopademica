@@ -26,7 +26,7 @@ printf '%s\n' "$RESEARCH_REPO" > "$dir/repository"
 
 ## 自動PRとマージを有効にする場合
 
-Linux用の任意機能です。運用者が管理する公開Leanリポジトリで、既定ブランチが main、検証コマンドが `bash scripts/verify.sh`、成功時の最終行が `verify: OK` の場合に使えます。Git、bubblewrap、Leanの配布フォルダと、対象リポジトリへのContents・Pull requests書き込みができるGitHub Appが必要です。GitHub連携画面で対象を選び、巡回をONにします。通常の開発依頼は引き続きドラフトPRです。
+Linux用の任意機能です。運用者が管理するLeanリポジトリで、既定ブランチが main、検証コマンドが `bash scripts/verify.sh`、成功時の最終行が `verify: OK` の場合に使えます。Git、bubblewrap、Leanの配布フォルダと、対象リポジトリへのContents・Pull requests書き込みができるGitHub Appが必要です。GitHub連携画面で対象を選び、巡回をONにします。通常の開発依頼は引き続きドラフトPRです。
 
 上の環境変数を引き継ぎ、サーバーと同じユーザーで次のコマンドを実行します。継続運用には同時に二重起動しないタイマーを使います。
 
@@ -40,8 +40,24 @@ uv run --frozen python -m city.lean_queue
 
 1. 統括配下の研究員は公開可能な差分を `deliverables/candidate.patch` に保存し、SHA-256を報告本文に記載します。研究員は直接pushしません。
 2. ワーカーは保存時ハッシュを照合し、最新mainの一時コピーに適用します。自動公開は `tests/` 直下のLeanテスト1〜3ファイルへの追加だけです。差分は60,000バイト以内、完成ファイルは各4万文字以内です。製品変更やビルド失敗は保留です。
-3. ネットワークを分離した環境でキャッシュなしの検証を行い、成功した候補を `research/` ブランチにコミットしてPRを作成します。**有効化するとこの段階でコードが公開されます。** 公開可能な資料のみ扱ってください。
+3. ネットワークを分離した環境でキャッシュなしの検証を行い、成功した候補を `research/` ブランチにコミットしてPRを作成します。**この段階で選択したリポジトリにコードが送信されます。** 公開リポジトリでは外部に公開されます。
 4. 次回の実行で統合担当に差分と検証記録を渡します。専用の審査で承認され、検証済みのhead・baseとGitHub上の版が一致し、GitHubのマージ判定がcleanの場合だけ、後続の実行で統合します。保留・競合・基準変更時は新しい差分を再検証してください。公開済みPRは停止しても残ります。
 5. 提出確認は報告中のコードと保存済みパッチの有無による候補抽出です。1件ずつ、同じ元ジョブに対して1回までです。過去に別経路で統合したジョブは `$dir/integrated/ジョブID` という空ファイルで除外できます。
 
 ワーカー停止はタイマーを無効にします。既に開始したGitHub操作は取り消せません。
+
+## 非公開リポジトリへの移行
+
+GitHub連携で移植先を選び、ワーカー専用の環境に以下を追加します。GitHubのリポジトリIDと案件内で最初に処理するジョブのSQLite rowidは実際の値に置き換えてください。
+
+```sh
+export RESEARCH_REPO=OWNER/PRIVATE_REPO
+export RESEARCH_PRIVATE_ID=12345678
+export RESEARCH_PRIVATE_FROM=200
+export RESEARCH_PRIVATE_CHECKOUT=/absolute/path/to/clean-main
+export RESEARCH_ARCHIVE_SOURCE=OWNER/ORIGINAL_REPO
+```
+
+既存の保存先を引き継ぐ場合、最後の変数には保存先の `repository` に記録された名前を指定します。送信先は `RESEARCH_REPO` のみです。非公開版の審査記録は `private-リポジトリID/queue/` に分離します。指定したrowidより前の成果は自動提出・催促から除外します。
+
+専用の作業コピーには対象のmainを用意し、統括にもこのコピーを使うよう指示します。公開調査用の `source/` に非公開コードを置かないでください。ワーカーがGitHub Appの読み取り権限でmainを同期します。作業コピーに変更がある場合や早送りできない場合は停止します。検証対象は従来どおりテスト追記に限ります。アプリの書き込み権限はPR作成と承認後の統合に使います。
