@@ -1,7 +1,11 @@
-from tests.test_city import Workspace, HEADERS
+import hashlib
+import json
+
+import pytest
+
 from city import github as gh
 from city.db import Problem
-import pytest, json
+from tests.test_city import HEADERS, Workspace
 
 
 @pytest.fixture
@@ -107,6 +111,70 @@ def finished(w):
         report="done",
     )
     return job
+
+
+def test_private_pr_review_permissions(workspace, monkeypatch):
+    from city import lean_queue as queue
+
+    w = workspace
+    home = w.store.home
+    receipts = home / "queue"
+    receipts.mkdir()
+    log = b"verify: OK"
+    (home / "gate.log").write_bytes(log)
+    head = "b" * 40
+    receipt = {
+        "head": head,
+        "base": w.tip,
+        "log": "gate.log",
+        "digest": hashlib.sha256(log).hexdigest(),
+    }
+    (receipts / "1.json").write_text(json.dumps(receipt))
+    api = gh.api
+    reads = []
+
+    def request(path, token="", body=None, missing=False):
+        if "/pulls/" in path:
+            reads.append(path)
+            if path.endswith("/files?per_page=100"):
+                return []
+            return {
+                "state": "open",
+                "draft": False,
+                "mergeable": True,
+                "mergeable_state": "clean",
+                "user": {"login": w.slug + "[bot]"},
+                "head": {
+                    "repo": {"full_name": w.repo},
+                    "ref": "research/test",
+                    "sha": head,
+                },
+                "base": {"repo": {"full_name": w.repo}, "ref": "main", "sha": w.tip},
+            }
+        return api(path, token, body, missing)
+
+    monkeypatch.setattr(gh, "api", request)
+    with w.store.open() as db:
+        for key, value in {
+            "home": home,
+            "root": home,
+            "queue": receipts,
+            "db": db,
+            "project": w.project,
+            "name": w.repo,
+        }.items():
+            monkeypatch.setattr(queue, key, value, raising=False)
+        queue.decide()
+    assert reads == [
+        "/repos/example/demo/pulls/1",
+        "/repos/example/demo/pulls/1/files?per_page=100",
+    ]
+    assert [
+        b["permissions"] for path, b in w.calls if path.endswith("/access_tokens")
+    ] == [
+        {"contents": "read"},
+        {"contents": "read", "pull_requests": "read"},
+    ]
 
 
 def test_publish(workspace):

@@ -113,7 +113,7 @@ def safe_content(value):
 
 
 class Repo:
-    def __init__(self, file, repo, write=False):
+    def __init__(self, file, repo, write=False, *, read_pulls=False):
         validate_repo(repo)
         require(file.is_file(), "先にGitHub Appを登録してください")
         config = json.loads(file.read_text(encoding="utf8"))
@@ -131,6 +131,8 @@ class Repo:
         self.bot = config["slug"] + "[bot]"
         installation = api(self.base + "/installation", token)
         perms = PERMS if write else {"contents": "read"}
+        if read_pulls and not write:
+            perms["pull_requests"] = "read"
         self.token = api(
             f"/app/installations/{installation['id']}/access_tokens",
             token,

@@ -141,7 +141,7 @@ def decide():
                 (project, number, head),
             ).fetchone():
                 continue
-            repo = Repo(home / "github-app.json", name)
+            repo = Repo(home / "github-app.json", name, read_pulls=True)
             from city.integrate import verify
 
             verify(repo, name, number, head, base)
