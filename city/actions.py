@@ -132,10 +132,13 @@ def view(db, a, p):
         db,
         "SELECT * FROM person"
         if owner
-        else "SELECT id,name,kind,color,role FROM person WHERE kind='agent' OR id IN (SELECT who FROM member WHERE p=? AND active=1)",
+        else "SELECT id,name,kind,color,role FROM person WHERE kind IN ('agent','mother') OR id IN (SELECT who FROM member WHERE p=? AND active=1)",
         *(() if owner else (p,)),
     )
     if owner:
+        from .mother import status
+
+        data["mother"] = status(db, p)
         data["budget"] = budget(db)
         data["service"] = rows(db, "SELECT * FROM service")
         data["passport"] = rows(
@@ -574,6 +577,10 @@ def action(db, a, d):
 
     if op != "seen":
         audit(db, p, a, op, key or who or c)
+    if op == "mother":
+        from .mother import configure
+
+        return configure(db, p, d)
     if op == "autonomy":
         db.execute("INSERT OR REPLACE INTO autonomy VALUES (?,?)", (p, flag("enabled")))
         if not flag("enabled"):
@@ -778,6 +785,9 @@ def action(db, a, d):
         update(db, "project", p, name=val("name"), slots=slots, paused=flag("paused"))
         if flag("paused"):
             stop(db, p)
+            from .mother import stop as halt
+
+            halt(db, p)
     elif op == "person":
         color = d.get("color", "#496591")
         require(re.fullmatch("#[0-9a-fA-F]{6}", color))
@@ -788,7 +798,7 @@ def action(db, a, d):
             color=color,
         )
         if key:
-            get(db, "person", key)
+            require(get(db, "person", key)["kind"] != "mother")
             update(db, "person", key, **data)
         else:
             kind = val("kind")
@@ -806,6 +816,7 @@ def action(db, a, d):
     elif op == "member":
         require(who != "owner")
         person = get(db, "person", who)
+        require(person["kind"] != "mother")
         srv = "manual" if person["kind"] == "human" else val("service")
         get(db, "service", srv)
         active = flag("active")

@@ -25,3 +25,12 @@ blockquote{margin:14px 0;padding:14px;border-radius:10px;background:#eaf4f2}
 .markdown blockquote{margin:.6em 0;padding:.2em 1em;border-left:3px solid #589e97}
 .markdown :is(th,td){border:1px solid #a8b8c45e;padding:.35em .65em}
 .msg .space,.copy{min-width:0;overflow-wrap:anywhere}
+
+#side .motherBadge{display:flex;align-items:center;gap:10px;margin:8px 0;background:#103e45;color:white;border:1px solid #457577;padding:9px 11px;width:100%}
+#side .motherBadge:hover{background:#1c5154}.motherBadge img{width:38px;height:38px;border-radius:50%}#side .motherBadge small,.sun small{color:#c9dcdc}.motherBadge i{width:8px;height:8px;border-radius:50%;background:#92a6ae}.motherBadge .live{background:#74efbd}
+.sun{display:flex;align-items:center;padding:16px;gap:14px;border-radius:14px;background:linear-gradient(105deg,#11494b,#182a3a);color:white}
+.sun img{width:76px;height:76px;border-radius:50%;border:2px solid #edc378}.sun h3{margin:4px 0;overflow-wrap:anywhere}.sunOn,.sunStop{background:#ffda93;color:#233843;font-weight:700}.sunStop{background:#ffdfd8;color:#993c2a}
+.sunUsage{padding:16px 0}.sunUsage progress{width:100%;height:8px;accent-color:#126c65}.sunUsage .bar{flex-wrap:wrap}
+#motherSettings fieldset{border:none;display:grid;gap:12px;padding:0;margin:0;min-width:0}
+.sunGrid{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}.sunGrid input{width:100%}summary{cursor:pointer}
+@media(max-width:540px){.sun{flex-wrap:wrap;gap:8px;padding:10px}.sun img{width:50px;height:50px}.sunGrid{gap:6px;font-size:12px}}

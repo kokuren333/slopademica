@@ -5,7 +5,7 @@ async function github(a,id){
  if(!v.me.owner)return
  if(a==='github'){
  const x=gitStatus=await gh('status'),r=x.repo
- const header='<p>プロジェクト　'+esc(project.name)+'</p>'
+ const header='<div class="flex"><img width="42" height="42" src="/static/135himiko.png" alt=""><b>135himiko</b><a download href="/static/135himiko.png">App用ロゴを保存</a></div><p>プロジェクト　'+esc(project.name)+'</p>'
  if(!x.slug)return modal('GitHub App を作る',header+`<p>自分専用の非公開Appを登録します。GitHub で作成後、この画面に戻ると署名鍵をサーバーに保存します。</p><div class="block">必要な権限　Contents と Pull requests の読み書き<br>Webhook なし · 既定ブランチへの直接書き込みなし</div><p><label>組織名（個人の場合は空欄）<input id="org"></label></p>`+btn('ghRegister','GitHub の登録画面へ','','primary'))
  const counts={}
  const list=x.work.map(w=>{

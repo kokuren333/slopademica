@@ -118,6 +118,8 @@ def run_model(s, who, role, request, b):
         prompt += "\n共有された参考資料:\n" + b["context"]
     prompt += "\n今回の依頼:\n" + request
     prompt += "\n研究報告は必要に応じて結論、前提、手法、実測と出典、反証、限界、次の検証まで詳述。未実施の実験や架空の出典を作らない。"
+    if b.get("coordinator"):
+        prompt += "\n指定JSON以外は出力しない。ツールや外部操作は禁止。"
     if b.get("plan"):
         prompt += '\n判断、設計、推論、実装は自分で行う。単純な抜粋、分類、表整理が十分多ければLunaにその部分だけを委任可。その場合は応答全体を LUNA: [{"task":"extract","goal":"抽出条件","text":"資料の連続した原文"}] にする。taskはextract/classify/tabulate、最大3個、text各8000字まで。機密は渡さない。通常は自分で最終回答する。'
     if b.get("review"):
@@ -201,6 +203,13 @@ def run_model(s, who, role, request, b):
                 "-o",
                 str(outfile),
             ]
+            if b.get("coordinator"):
+                args += [
+                    "-c",
+                    "features.shell_tool=false",
+                    "-c",
+                    "features.multi_agent=false",
+                ]
             if eff:
                 args += ["-c", f'model_reasoning_effort="{eff}"']
         else:
@@ -418,7 +427,12 @@ def process(store, j, s, who, role):
                     j["who"],
                 )
             )
-        answer = research(store, j, s, who, role, b)
+        if j["origin"].startswith("himiko:"):
+            b.pop("tools", None)
+            b.pop("directory", None)
+            answer = run_model(s, who, role, j["request"], b).strip()
+        else:
+            answer = research(store, j, s, who, role, b)
         if b.get("tools"):
             from .research_tools import run_actions
 
@@ -465,7 +479,7 @@ def process(store, j, s, who, role):
     try:
         with store.open(True) as db:
             fresh = get(db, "job", j["id"])
-            if not failed:
+            if not failed and not j["origin"].startswith("himiko:"):
                 answer = directives(db, fresh, b, answer)
             complete(db, fresh, j["session"], j["gen"], uid(), answer, failed)
             audit(
@@ -487,6 +501,11 @@ def cycle(store, pool, free):
             (t, t),
         )
         tick(db, t)
+        from . import mother
+
+        patrol = mother.claim(db, t) if free else None
+        if patrol:
+            free -= 1
         batch = []
         for j in rows(
             db,
@@ -495,6 +514,10 @@ def cycle(store, pool, free):
             if len(batch) >= free:
                 break
             try:
+                if j["origin"].startswith("himiko:"):
+                    config = one(db, "SELECT * FROM mother WHERE p=?", j["p"])
+                    if not config or mother.available(db, config) <= 0:
+                        continue
                 actor = participant(db, j["p"], j["who"])
                 srv = get(db, "service", j["service"])
                 if srv["driver"] != "demo":
@@ -519,7 +542,9 @@ def cycle(store, pool, free):
                 )
             except Problem:
                 continue
-    return [pool.submit(process, store, *args) for args in batch]
+    return ([pool.submit(mother.run, store, patrol)] if patrol else []) + [
+        pool.submit(process, store, *args) for args in batch
+    ]
 
 
 def start(store):

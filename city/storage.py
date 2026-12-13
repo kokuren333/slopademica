@@ -63,6 +63,12 @@ def snapshot(store, client, bucket):
             dst.execute("PRAGMA journal_mode=DELETE")
             dst.execute("UPDATE startup SET default_mode=0,current_mode=0")
             dst.execute("UPDATE project SET paused=1")
+            if dst.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='mother'"
+            ).fetchone():
+                dst.execute(
+                    "UPDATE mother SET enabled=0,force=0,ticket='',dev='',status='停止中'"
+                )
             dst.execute("UPDATE passport SET revoked=1")
             dst.execute("UPDATE schedule SET enabled=0")
             dst.execute(

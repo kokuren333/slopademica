@@ -44,7 +44,8 @@ def manifest(origin, org=""):
     return {
         "url": f"https://github.com/{scope}/apps/new",
         "manifest": {
-            "name": "Slopademica-" + secrets.token_hex(5),
+            "name": "シンアマテラス型マザーコンピュータ-135himiko-"
+            + secrets.token_hex(3),
             "url": origin,
             "redirect_url": origin + "/",
             "public": False,
@@ -176,7 +177,7 @@ class Repo:
             safe_content(base64.b64decode(blob["content"]).decode("utf8")),
         )
 
-    def push(self, draft, author, coauthors):
+    def push(self, draft, author, coauthors, guard=lambda: None):
         repo = draft["repo"]
         owner = repo.split("/")[0]
         base = draft["base"]
@@ -189,6 +190,7 @@ class Repo:
                 "ベースが変わりました。最新の版から再依頼してください",
                 409,
             )
+        guard()
         tree = self.call(
             "/git/trees",
             dict(
@@ -205,10 +207,13 @@ class Repo:
             email=f"{bot['id']}+{self.bot}@users.noreply.github.com",
             date=stamp,
         )
+        if author is None:
+            author = dict(name=self.bot, email=committer["email"])
         trailers = "".join(
             f"Co-authored-by: {x['name']} <{x['email']}>\n" for x in coauthors
         )
         message = title + ("\n\n" + trailers if trailers else "")
+        guard()
         sha = self.call(
             "/git/commits",
             dict(
@@ -226,11 +231,13 @@ class Repo:
                 409,
             )
         else:
+            guard()
             self.call("/git/refs", dict(ref="refs/heads/" + branch, sha=sha))
         prs = self.call("/pulls?state=all&head=" + quote(owner + ":" + branch, safe=""))
         if prs:
             pr = prs[0]
         else:
+            guard()
             pr = self.call(
                 "/pulls",
                 dict(

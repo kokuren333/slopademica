@@ -33,6 +33,7 @@ const mem=k=>v.member.find(m=>m.who===k)
 const service=k=>find('service',k)
 const role=k=>mem(k)?.role||person(k).role
 function ava(k,mini=false){
+ if(k==='135himiko')return '<img src="/static/135himiko.png" class="avatar" alt="135himiko">'
  const pic=find('profiles',k)?.portrait
  const style=pic?'background-image:url(/static/avatars/'+pic.sheet+'.webp);'+pic.style:''
  return `<span class="avatar ${mini?'mini':''}" style="background-color:${esc(person(k).color)};${style}" aria-hidden="true">${pic?'':esc(person(k).name.slice(0,2))}</span>`
@@ -116,6 +117,7 @@ function side(){
  const nav=(a,icon,txt,count='')=>btn(a,`<span class="icon">${icon}</span>${txt}<small class="count">${count}</small>`)
  let run=v.job.filter(j=>j.state==='running').length
  $('side').innerHTML=`<div class="brand"><img src="/static/mark.svg">Slopademica</div>${btn('projects',`<span class="space ellipsis">${esc(project.name)}</span>⌄`,'','project')}
+ ${motherBadge()}
  ${nav('people','◎','研究員名簿',v.member.length-1)}${nav('jobs','◫','タスク',run||'')}${nav('approvals','◇','判断待ち',v.approval.filter(t=>t.state==='pending').length||'')}${nav('briefing','◎','プロジェクト方針')}${nav('commits','⑂','共有コミット')}${nav('notes','◇','知見ノート')}${nav('assets','▱','共有ファイル')}${nav('archives','◴','保管したログ',v.archives.length||'')}
  ${v.me.owner?nav('schedules','◷','定期実行',v.schedule.filter(x=>x.enabled).length||'')+nav('services','⚙','サービス・モデル')+nav('github','⑂','GitHub')+nav('tokens','⚿','認証・セッション'):''}
  <div class="bar heading">チャンネル ${v.can_research?btn('newChannel','＋','','count'):''}</div>
@@ -245,6 +247,7 @@ function filter(title,arr,fn,more=''){
 const close=()=>$('modal').close()
 async function refresh(op,d){await act(op,d);close();await load()}
 async function click(a,id){
+ if(a==='mother'||(a==='person'&&id==='135himiko'))return v.me.owner?motherPanel():modal('135himiko','研究都市の統括コンピュータ · Astra high')
  if(['briefing','commits','sync','evidence','cite','unarchive','forget'].includes(a))return discovery(a,id)
  if(a==='github'||a.startsWith('gh'))return github(a,id)
  if(a==='archives'){
