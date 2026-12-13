@@ -11,13 +11,13 @@ from .actions import action, audit
 PERMS = {"contents": "write", "pull_requests": "write"}
 
 
-def api(path, token="", body=None, missing=False):
+def api(path, token="", body=None, missing=False, *, method=None):
     headers = {"Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = "Bearer " + token
     try:
         r = httpx.request(
-            "GET" if body is None else "POST",
+            method or ("GET" if body is None else "POST"),
             "https://api.github.com" + path,
             headers=headers,
             json=body,
@@ -177,7 +177,7 @@ class Repo:
             safe_content(base64.b64decode(blob["content"]).decode("utf8")),
         )
 
-    def push(self, draft, author, coauthors, guard=lambda: None):
+    def push(self, draft, author, coauthors, guard=lambda: None, *, review_ready=False):
         repo = draft["repo"]
         owner = repo.split("/")[0]
         base = draft["base"]
@@ -244,7 +244,7 @@ class Repo:
                     title=title,
                     head=branch,
                     base=draft["default_branch"],
-                    draft=True,
+                    draft=not review_ready,
                     body="Slopademica · AI contribution by "
                     + author["name"]
                     + "\n\nReview and tests required before merging.",

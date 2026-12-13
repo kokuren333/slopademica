@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Slopademica · 研究都市</title><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/mark.svg"><link rel="stylesheet" href="/static/katex/katex.min.css"></head>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><title>Slopademica · 研究都市</title><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/mark.svg"><link rel="stylesheet" href="/static/katex/katex.min.css"></head>
 <body>
 <section id="login" hidden><form id="entry"><img src="/static/mark.svg" width="56"><h1>Slopademica</h1><p>研究都市にログイン</p><input type="password" required id="secret" placeholder="オーナーキー または セッションキー" autocomplete="current-password"><button class="primary">入る →</button>
 <output id="error"></output>
@@ -18,8 +18,8 @@
 <p><small><code>USER@HOST</code> はSSH接続先に合わせて置き換え、<code>--port</code> には接続先のSlopademicaと同じポート番号を指定してください。</small></p>
 </details>
 </form></section>
-<div id="app" hidden><aside id="side"></aside><main><header id="top"></header><section id="stream"></section>
-<form id="compose"><div id="reply"></div><div id="address"></div><div id="suggest" hidden></div><textarea id="body" rows="2" placeholder="メッセージを入力　@ で研究員を呼ぶ"></textarea>
+<div id="app" hidden><button type="button" id="shade" data-a="dismiss" aria-label="パネルを閉じる"></button><aside id="side"></aside><main><header id="top"></header><section id="stream"></section>
+<form id="compose"><div id="reply"></div><div id="address"></div><div id="suggest" hidden></div><textarea id="body" rows="2" placeholder="メッセージを入力　@ で研究員・アマテラスを呼ぶ"></textarea>
 <div class="toolbar"><button type="button" data-a="commands" title="コマンド">/</button><label class="icon" id="attach" title="ファイルを添付">＋<input hidden type="file" id="upload"></label><button type="button" data-a="pick" aria-label="メンション">@</button><select id="mode" aria-label="送信方法"><option value="share">共有のみ</option><option value="ask">相談</option><option value="work">作業依頼</option></select><button type="button" data-a="options" id="opts">詳細</button><small class="space" id="hint"></small><button class="primary" id="send">送信 ↑</button></div>
 <div id="options" hidden><label>対象版 <input id="artifact" value="v1"></label><label><input type="checkbox" id="fork"> 分身を許可</label><label><input type="checkbox" id="hints" checked> 専門ヒント</label><label><input type="checkbox" id="history"> 返信元の共有会話も送る（最大12件）</label></div>
 </form></main><aside id="right"></aside></div>

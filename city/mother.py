@@ -48,6 +48,8 @@ def status(db, p):
             "SELECT count(*) n FROM job WHERE p=? AND origin LIKE 'himiko:%' AND state IN ('running','queued')",
             p,
         )["n"],
+        assistants=rows(db,"SELECT pr,state FROM mother_side WHERE p=? AND state IN ('queued','running')",p),
+        reminders=one(db,"SELECT count(*) n FROM job WHERE p=? AND origin LIKE 'himiko:remind:%' AND state IN ('queued','running')",p)["n"],
         name=NAME,
         model=MODEL,
         used=usage(db, p),
@@ -62,6 +64,8 @@ def status(db, p):
 
 
 def stop(db, p):
+    db.execute("UPDATE mother_side SET state='cancelled' WHERE p=? AND state IN ('queued','running')",(p,))
+    db.execute("UPDATE mother_run SET status='停止' WHERE p=? AND status IN ('相談中','審査中')",(p,))
     db.execute(
         "UPDATE mother_run SET status='停止' WHERE p=? AND status='実行中'", (p,)
     )
@@ -238,7 +242,7 @@ def claim(db, t):
         why = "24時間枠待ち"
     elif one(
         db,
-        "SELECT 1 FROM job WHERE p=? AND origin LIKE 'himiko:%' AND state IN ('queued','running')",
+        "SELECT 1 FROM job WHERE p=? AND origin LIKE 'himiko:%' AND origin NOT LIKE 'himiko:remind:%' AND origin NOT LIKE 'himiko:command:%' AND state IN ('queued','running')",
         p,
     ):
         why = "研究員の報告待ち"
