@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from flask import Flask, request, send_file, jsonify
 from werkzeug.exceptions import HTTPException
 from .db import get, member, now, one, uid, record, require, Problem, digest
-from .actions import view, execute, audit
+from .actions import view, execute, audit, researcher
 from .runner import binary
 
 
@@ -358,8 +358,10 @@ def create(store, owner, port=7310):
     def upload():
         with store.open() as db:
             a = identity(db)
-            require(a["owner"], "オーナーのみアップロードできます", 403)
             p = request.args.get("p")
+            require(
+                a["owner"] or researcher(db, p, a), "アップロード権限がありません", 403
+            )
             member(db, p, a["who"])
         f = request.files["file"]
         name = Path(f.filename or "file").name[:180]
@@ -396,6 +398,11 @@ def create(store, owner, port=7310):
                 f.save(tmp)
                 os.replace(tmp, path)
         with store.open(True) as db:
+            a = identity(db)
+            require(
+                a["owner"] or researcher(db, p, a), "アップロード権限がありません", 403
+            )
+            audit(db, p, a, "upload", key)
             record(
                 db,
                 "asset",

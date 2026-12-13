@@ -1,7 +1,8 @@
 """Project-authorized search and durable citations of specific revisions."""
 
 from .normalize import fold, snippet
-from .db import require, one, rows, member, record
+from .db import require, one, rows, record
+from .actions import authorize_actor
 
 KINDS = ("message", "note", "job", "judgment", "approval", "asset", "commit")
 QUERY = """SELECT e.*,p.name project,coalesce(c.name,'') channel,coalesce(u.name,'') author,
@@ -30,7 +31,7 @@ def _lookup(db, a, path):
     )
     p, kind, key, version = fields
     require(a["owner"] or p == a["p"], "別の案件は参照できません", 403)
-    member(db, p, a["who"])
+    authorize_actor(db, p, a)
     require(path == ref(p, kind, key, int(version)))
     row = one(
         db,
@@ -131,7 +132,7 @@ def related(db, a, path):
 def search(db, a, d):
     p = d.get("p") or a["p"] or one(db, "SELECT id FROM project ORDER BY rowid")["id"]
     require(a["owner"] or p == a["p"], "別の案件は検索できません", 403)
-    member(db, p, a["who"])
+    authorize_actor(db, p, a)
     if d.get("ref"):
         return related(db, a, d["ref"])
     term = d.get("q", "")

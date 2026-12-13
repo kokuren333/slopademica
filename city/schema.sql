@@ -68,3 +68,6 @@ CREATE VIEW IF NOT EXISTS evidence AS
  UNION ALL SELECT w.p,'commit',w.job,0,j.c,j.who,w.title,w.repo||' '||w.path||' '||w.sha||' #'||w.pr,w.created,j.root FROM github_work w JOIN job j ON j.id=w.job AND j.p=w.p WHERE w.sha!=''
  UNION ALL SELECT p,'commit',sha,0,'','',subject,repo||' '||sha,created,'' FROM gitlog;
 INSERT OR IGNORE INTO citation SELECT n.p||'/note/'||n.id||'/'||n.version,n.p||'/message/'||m.id||'/0' FROM note n JOIN message m ON n.source=m.id AND n.p=m.p;
+
+CREATE TABLE IF NOT EXISTS autonomy(p TEXT PRIMARY KEY,enabled INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS research_schedule(id TEXT PRIMARY KEY,p TEXT,who TEXT);

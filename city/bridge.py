@@ -66,9 +66,10 @@ def _mentions(row, who):
         return True
 
     body = row.get("body", "")
-    return isinstance(body, str) and re.search(
-        r"(?<![\w@])@" + re.escape(who) + r"(?![\w-])", body
-    ) is not None
+    return (
+        isinstance(body, str)
+        and re.search(r"(?<![\w@])@" + re.escape(who) + r"(?![\w-])", body) is not None
+    )
 
 
 def _activity_cursor(project, who, cursor):
@@ -284,9 +285,7 @@ def activity_digest(view, cursor=None, limit=20):
         if row.get("who") == who and _state(row).lower() not in _CLOSED_JOBS
     ]
     unresolved = [
-        row
-        for row in rows["approval"]
-        if _state(row).lower() in _OPEN_APPROVALS
+        row for row in rows["approval"] if _state(row).lower() in _OPEN_APPROVALS
     ]
 
     counts = Counter(item["kind"] for item in events)
@@ -298,9 +297,7 @@ def activity_digest(view, cursor=None, limit=20):
             **{kind: counts[kind] for kind in _ACTIVITY_KINDS},
             "mentions": sum(bool(item.get("mention")) for item in events),
             "my_jobs": sum(bool(item.get("mine")) for item in events),
-            "state_changes": sum(
-                item["change"] == "state_changed" for item in events
-            ),
+            "state_changes": sum(item["change"] == "state_changed" for item in events),
         },
         "current": {
             "my_open_jobs": {
@@ -530,6 +527,27 @@ def launch():
                 source=source,
                 nonce=request_id,
             )
+        )
+
+    @m.tool()
+    def research_action(operation: str, fields: dict, request_id: str):
+        """Project actions: channel(name,topic), post(c,body,mode,targets), memory(body), forget(id), schedule(c,request,expr,zone,artifact,enabled), unschedule(id)."""
+        if operation not in (
+            "channel",
+            "post",
+            "memory",
+            "forget",
+            "schedule",
+            "unschedule",
+            "note",
+            "react",
+        ):
+            raise ValueError("Unknown research operation")
+        v = call()
+        if v["me"]["owner"]:
+            raise ValueError("Use a researcher passport")
+        return call(
+            v["p"], {**fields, "op": operation, "p": v["p"], "nonce": request_id}
         )
 
     m.run(transport="stdio")

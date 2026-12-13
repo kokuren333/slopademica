@@ -35,6 +35,39 @@ def participant(db, p, who):
     )
 
 
+def autonomous(db, p):
+    return bool(one(db, "SELECT 1 FROM autonomy WHERE p=? AND enabled=1", p))
+
+
+def researcher(db, p, a):
+    return (
+        autonomous(db, p)
+        and a["p"] == p
+        and get(db, "person", a["who"])["kind"] == "agent"
+        and not get(db, "project", p)["paused"]
+    )
+
+
+def authorize_actor(db, p, a):
+    if not a.get("active_job"):
+        return member(db, p, a["who"])
+    j = get(db, "job", a["active_job"], p)
+    require(
+        j["who"] == a["who"]
+        and j["gen"] == a["generation"]
+        and j["session"] == a["session"]
+        and j["state"] == "running"
+        and j["deadline"] > now()
+        and researcher(db, p, a)
+        and get(db, "service", j["service"])["enabled"],
+        "担当期限または権限が変わりました",
+        403,
+    )
+    m = participant(db, p, j["who"])
+    require(m["service"] == j["service"], "担当サービスが変わりました", 403)
+    return m
+
+
 def view(db, a, p):
     owner = a["owner"]
     w = a["who"]
@@ -68,6 +101,18 @@ def view(db, a, p):
     )
     data["commits"] = rows(db, "SELECT * FROM gitlog WHERE p=? ORDER BY rowid", p)
     data["briefing"] = briefing(db, p)
+    for project in data["projects"]:
+        project["autonomy"] = autonomous(db, project["id"])
+    data["autonomy"] = autonomous(db, p)
+    data["can_research"] = owner or researcher(db, p, a)
+    if not owner and data["can_research"]:
+        data["schedule"] = rows(
+            db,
+            "SELECT s.* FROM schedule s JOIN research_schedule r ON r.id=s.id WHERE s.p=? AND r.who=? AND s.who=?",
+            p,
+            w,
+            w,
+        )
     data["rate"] = rate(db)
     data["memory"] = rows(db, "SELECT * FROM memory WHERE p=?", p)
     data["delegation"] = rows(db, "SELECT * FROM delegation WHERE p=?", p)
@@ -477,9 +522,28 @@ def action(db, a, d):
     s = a["session"]
     owner = a["owner"]
     require(owner or a["p"] == p, "権限がありません", 403)
-    member(db, p, w)
+    authorize_actor(db, p, a)
+    extended = not owner and researcher(db, p, a)
+    if extended and op in ("memory", "forget", "schedule", "unschedule"):
+        require(d.get("who", w) == w, "自分の情報だけ変更できます", 403)
+        if op in ("schedule", "unschedule") and d.get("id"):
+            require(
+                one(
+                    db,
+                    "SELECT 1 FROM research_schedule WHERE id=? AND p=? AND who=?",
+                    d["id"],
+                    p,
+                    w,
+                ),
+                "自分で作成した定期実行だけ変更できます",
+                403,
+            )
+        d = {**d, "who": w}
     require(
         owner
+        or (
+            extended and op in ("channel", "memory", "forget", "schedule", "unschedule")
+        )
         or op
         in (
             "post",
@@ -510,6 +574,14 @@ def action(db, a, d):
 
     if op != "seen":
         audit(db, p, a, op, key or who or c)
+    if op == "autonomy":
+        db.execute("INSERT OR REPLACE INTO autonomy VALUES (?,?)", (p, flag("enabled")))
+        if not flag("enabled"):
+            db.execute(
+                "UPDATE schedule SET enabled=0 WHERE p=? AND id IN (SELECT id FROM research_schedule WHERE p=?)",
+                (p, p),
+            )
+        return dict(enabled=autonomous(db, p))
     if op == "startup":
         db.execute(
             "UPDATE startup SET current_mode=?,default_mode=?",
@@ -583,7 +655,14 @@ def action(db, a, d):
         mode = d.get("mode", "share")
         require(mode in ("share", "ask", "work"))
         if mode != "share":
-            require(owner and targets, "実行にはオーナーと宛先が必要です", 403)
+            require((owner or extended) and targets, "実行権限と宛先が必要です", 403)
+            if not owner:
+                require(
+                    all(get(db, "person", t)["kind"] == "agent" for t in targets),
+                    "研究員だけを指定してください",
+                    403,
+                )
+                reserve_rate(db, len(targets))
             require(not get(db, "project", p)["paused"], "停止中です")
         root = d.get("parent", "")
         ready(root)
@@ -810,7 +889,7 @@ def action(db, a, d):
         else:
             key = record(db, "service", id=uid(), **data)
     elif op == "schedule":
-        member(db, p, who)
+        (member if owner else participant)(db, p, who)
         get(db, "channel", c, p)
         expr = val("expr")
         zone = val("zone")
@@ -829,9 +908,14 @@ def action(db, a, d):
             update(db, "schedule", key, **fields)
         else:
             key = record(db, "schedule", id=uid(), p=p, **fields)
+            if not owner:
+                record(db, "research_schedule", id=key, p=p, who=w)
+        if owner:
+            db.execute("DELETE FROM research_schedule WHERE id=?", (key,))
     elif op == "unschedule":
         get(db, "schedule", key, p)
         db.execute("DELETE FROM schedule WHERE id=?", (key,))
+        db.execute("DELETE FROM research_schedule WHERE id=?", (key,))
     elif op == "note":
         v = 1
         if key:

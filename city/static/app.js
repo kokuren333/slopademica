@@ -118,9 +118,9 @@ function side(){
  $('side').innerHTML=`<div class="brand"><img src="/static/mark.svg">Slopademica</div>${btn('projects',`<span class="space ellipsis">${esc(project.name)}</span>⌄`,'','project')}
  ${nav('people','◎','研究員名簿',v.member.length-1)}${nav('jobs','◫','タスク',run||'')}${nav('approvals','◇','判断待ち',v.approval.filter(t=>t.state==='pending').length||'')}${nav('briefing','◎','プロジェクト方針')}${nav('commits','⑂','共有コミット')}${nav('notes','◇','知見ノート')}${nav('assets','▱','共有ファイル')}${nav('archives','◴','保管したログ',v.archives.length||'')}
  ${v.me.owner?nav('schedules','◷','定期実行',v.schedule.filter(x=>x.enabled).length||'')+nav('services','⚙','サービス・モデル')+nav('github','⑂','GitHub')+nav('tokens','⚿','認証・セッション'):''}
- <div class="bar heading">チャンネル ${v.me.owner?btn('newChannel','＋','','count'):''}</div>
+ <div class="bar heading">チャンネル ${v.can_research?btn('newChannel','＋','','count'):''}</div>
  ${v.channel.map(x=>{const unread=v.message.filter(m=>m.c===x.id&&m.seq>(v.seen.find(z=>z.c===x.id)?.last||0)&&m.who!==v.me.who).length;return btn('channel',`<span class="icon">#</span><span class="space ellipsis">${esc(x.name)}</span>${unread&&x.id!==c?`<b class="count">${unread}</b>`:''}`,x.id,x.id===c?'active':'')}).join('')}
- <div class="heading">ワークスペース</div>${v.me.owner?nav('startup','◉',v.yolo?'YOLO 自動承認':'起動・承認モード')+nav('rate','◷','派生レート',v.rate.limit<0?'無制限':v.rate.used+'/'+v.rate.limit)+nav('settings','◈','プロジェクト設定')+nav('audit','≡','操作履歴'):''}
+ <div class="heading">ワークスペース</div>${v.me.owner?nav('startup','◉',v.yolo?'YOLO 自動承認':'起動・承認モード')+nav('rate','◷','派生レート',v.rate.limit<0?'無制限':v.rate.used+'/'+v.rate.limit)+nav('autonomy','◎',v.autonomy?'研究員の自律権限 ON':'研究員の自律権限 OFF')+nav('settings','◈','プロジェクト設定')+nav('audit','≡','操作履歴'):''}
  <div class="profile">${btn('account',ava(v.me.who,true)+`<span class="space ellipsis">${esc(person(v.me.who).name)}<br><small>${esc(v.me.session)}</small></span>⋯`)}</div>`
 }
 function right(){
@@ -153,7 +153,7 @@ function render(jump=false){
  for(let x of stream.querySelectorAll('video,audio')){let t=times.find(y=>y[0]===x.src);if(t&&t[1]){x.currentTime=t[1];if(t[2])x.play().catch(()=>{})}}
  if(jump||bottom)stream.scrollTop=stream.scrollHeight
  }
- $('attach').hidden=!v.me.owner;$('mode').hidden=!v.me.owner
+ $('attach').hidden=!v.can_research;$('mode').hidden=!v.can_research
  drawTargets()
  let seq=Math.max(0,...a.map(m=>m.seq))
  if(seq>(v.seen.find(z=>z.c===c)?.last||0)&&document.visibilityState==='visible')act('seen',{c,seq}).catch(()=>{})
@@ -180,7 +180,7 @@ function drawTargets(){
 }
 function mention(k){
  if(!targets.includes(k))targets.push(k)
- if(v.me.owner&&$('mode').value==='share'&&person(k).kind==='agent')$('mode').value='ask'
+ if(v.can_research&&$('mode').value==='share'&&person(k).kind==='agent')$('mode').value='ask'
  $('suggest').hidden=true;drawTargets()
 }
 const body=$('body')
@@ -213,7 +213,7 @@ $('compose').onsubmit=async e=>{
  if(cmd){
  const name=cmd[1]
  if(['help','people','jobs','notes','search'].includes(name)){body.value='';$('suggest').hidden=true;return name==='help'?commands():click(name,'')}
- if(!['fork','ask','work'].includes(name)||!v.me.owner)throw Error('/help で利用できる操作を確認してください')
+ if(!['fork','ask','work'].includes(name)||!(name==='fork'?v.me.owner:v.can_research))throw Error('/help で利用できる操作を確認してください')
  content=content.slice(cmd[0].length)
  if(name==='fork'){
  const what=content.match(/^[@＠]([^\s]+)\s+([\s\S]+)$/)
@@ -333,6 +333,7 @@ function manage(a,id){
  const o=v.me.owner
  const srvs=(v.service||[]).map(s=>[s.id,s.name+(s.enabled?'':' (停止)')])
  if(a==='approvals'||a.startsWith('decision'))return approvals(a,id)
+ if(a==='autonomy')return form('研究員の自律権限','autonomy',[['enabled',project.name+' の研究員にチャンネル作成・依頼・添付・知見検索・自身の記憶と定期実行の管理を許可。OFFにすると研究員の定期実行は停止します。管理権限は付与しません。',v.autonomy,'check']])
  if(a==='startup'){
  if(!o)return toast('自動承認中です。変更はオーナーのみです')
  form('起動・承認モード · 都市全体','startup',[['current','現在の実行で自動承認（YOLO）',v.yolo,'check'],['default','次回以降の起動時も自動承認',v.default_yolo,'check']])
