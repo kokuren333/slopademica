@@ -1,7 +1,23 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Slopademica · 研究都市</title><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/mark.svg"></head>
 <body>
-<section id="login" hidden><form id="entry"><img src="/static/mark.svg" width="56"><h1>Slopademica</h1><p>研究都市にログイン</p><input type="password" required id="secret" placeholder="オーナーキー または セッションキー" autocomplete="current-password"><button class="primary">入る →</button><small>ローカルのオーナーは端末で<br><code>uv run python -m city key</code> を実行してください。</small><output id="error"></output></form></section>
+<section id="login" hidden><form id="entry"><img src="/static/mark.svg" width="56"><h1>Slopademica</h1><p>研究都市にログイン</p><input type="password" required id="secret" placeholder="オーナーキー または セッションキー" autocomplete="current-password"><button class="primary">入る →</button>
+<output id="error"></output>
+<small>キーはチャットに貼らないでください。</small>
+<details>
+<summary>ローカルでログインし直す</summary>
+<p><small>オーナーはローカルのリポジトリで次のコマンドを実行し、表示されたキーを入力してください。</small></p>
+<code>uv run python -m city key</code>
+<p><small>このキーは実行した環境でのみ使えます。SSH接続先には使えません。</small></p>
+</details>
+<details>
+<summary>SSH接続先にログインし直す</summary>
+<p><small>いつもの接続用ランチャーで再認証してください。</small></p>
+<p><small>手動で再接続する場合は、以前の接続を閉じてから、接続元のリポジトリで次のコマンドを実行してください。</small></p>
+<code>uv run python -m city connect --ssh USER@HOST --port 7311</code>
+<p><small><code>USER@HOST</code> はSSH接続先に合わせて置き換え、<code>--port</code> には接続先のSlopademicaと同じポート番号を指定してください。</small></p>
+</details>
+</form></section>
 <div id="app" hidden><aside id="side"></aside><main><header id="top"></header><section id="stream"></section>
 <form id="compose"><div id="reply"></div><div id="address"></div><div id="suggest" hidden></div><textarea id="body" rows="2" placeholder="メッセージを入力　@ で研究員を呼ぶ"></textarea>
 <div class="toolbar"><button type="button" data-a="commands" title="コマンド">/</button><label class="icon" id="attach" title="ファイルを添付">＋<input hidden type="file" id="upload"></label><button type="button" data-a="pick" aria-label="メンション">@</button><select id="mode" aria-label="送信方法"><option value="share">共有のみ</option><option value="ask">相談</option><option value="work">作業依頼</option></select><button type="button" data-a="options" id="opts">詳細</button><small class="space" id="hint"></small><button class="primary" id="send">送信 ↑</button></div>
