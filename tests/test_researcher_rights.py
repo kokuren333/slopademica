@@ -80,7 +80,7 @@ def test_revocation_applies_to_existing_session(research_workspace, op):
 def test_researcher_cannot_act_as_another_agent(research_workspace, op):
     w, member = research_workspace
     w.do("autonomy", enabled=True)
-    agents = [a for a in w.view(member)["person"] if a["kind"]=="agent"]
+    agents = [a for a in w.view(member)["person"] if a["kind"] == "agent"]
     other = next(agent["id"] for agent in agents if agent["id"] != w.agent)
 
     w.do(op, member, status=403, **researcher_action(w, op, who=other))
@@ -100,9 +100,7 @@ def test_researcher_cannot_act_as_another_agent(research_workspace, op):
         ("project", {"name": "Unauthorized Laboratory"}),
     ],
 )
-def test_autonomy_does_not_grant_administrative_access(
-    research_workspace, op, payload
-):
+def test_autonomy_does_not_grant_administrative_access(research_workspace, op, payload):
     w, member = research_workspace
     w.do("autonomy", enabled=True)
     w.do(op, member, status=403, **payload)
