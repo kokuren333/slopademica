@@ -48,7 +48,7 @@ def manifest(origin, org=""):
             "url": origin,
             "redirect_url": origin + "/",
             "public": False,
-            "hook_attributes": {"active": False, "url": origin + "/disabled"},
+            "hook_attributes": {"active": False},
             "default_permissions": PERMS,
             "default_events": [],
             "request_oauth_on_install": False,
@@ -180,7 +180,6 @@ class Repo:
     def push(self, draft, author, coauthors):
         repo = draft["repo"]
         owner = repo.split("/")[0]
-        path = draft["path"]
         base = draft["base"]
         branch = draft["branch"]
         title = draft["title"]
@@ -195,14 +194,7 @@ class Repo:
             "/git/trees",
             dict(
                 base_tree=draft["tree"],
-                tree=[
-                    dict(
-                        path=path,
-                        mode=draft["mode"],
-                        type="blob",
-                        content=draft["content"],
-                    )
-                ],
+                tree=draft["changes"],
             ),
         )["sha"]
         bot = api("/users/" + quote(self.bot), self.token)
@@ -276,18 +268,43 @@ def summary(db, p, file):
     )
 
 
-def start_task(db, a, d, linked, repo):
+def sources(d, repo):
+    paths = d.get("paths", [d.get("path")])
+    require(isinstance(paths, list) and 1 <= len(paths) <= 20, "パスは1〜20個です")
+    paths = [check(path, 220) for path in paths]
+    require(len(set(paths)) == len(paths), "重複したパスがあります")
+    for path in paths:
+        validate_file(path)
+    base = repo.head()
+    files = {}
+    for path in paths:
+        tree, mode, source = repo.read(base, path)
+        files[path] = dict(mode=mode, source=source)
+    require(
+        sum(len(f["source"]) for f in files.values()) <= 48000,
+        "参照は合計48,000文字までです",
+    )
+    return base, tree, files
+
+
+def start_task(db, a, d, linked, repo, snapshot):
     p = d["p"]
     who = d["who"]
     author(get(db, "person", who))
-    path = check(d["path"], 220)
+    base, tree, files = snapshot
+    path = " / ".join(files)
+    mode = next(iter(files.values()))["mode"]
     title = check(d["title"], 120)
     require(not re.search(r"[\x00-\x1f\x7f]", title), "タイトルは1行です")
     safe_content(title)
-    base = repo.head()
-    tree, mode, source = repo.read(base, path)
     task = check(d["request"], 4000)
-    prompt = f"{title}\n対象 {path}\n{task}\n変更後のファイル全文だけを一つのコードブロックに入れて回答。省略禁止。外部での実行やGit操作は禁止。"
+    if len(files) == 1:
+        context = "変更前のファイル（空なら新規）\n" + files[path]["source"]
+        instructions = "変更後のファイル全文だけを一つのコードブロックに入れて回答。"
+    else:
+        context = "FILES JSON\n" + json.dumps(files, ensure_ascii=False)
+        instructions = "変更対象ごとに先頭行が ```file:相対パス のコードブロックに全文を入れ、単独行の ``` で閉じる。変更不要なファイルは省く。指定外のファイルは変更禁止。"
+    prompt = f"{title}\n対象 {path}\n{task}\n{instructions}省略禁止。外部での実行やGit操作は禁止。"
     result = action(
         db,
         a,
@@ -304,7 +321,7 @@ def start_task(db, a, d, linked, repo):
     job = result["jobs"][0]
     db.execute(
         "UPDATE branch SET context=?,mode='github' WHERE job=?",
-        ("変更前のファイル（空なら新規）\n" + source, job),
+        (context, job),
     )
     db.execute(
         "INSERT INTO github_work(job,p,repo,base,default_branch,path,title,tree,mode,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -321,16 +338,51 @@ def prepare(db, p, item, others):
         "先にスレッドを復元してください",
         409,
     )
-    blocks = re.findall(r"(?ms)^```[^\n]*\n(.*?)^```[ \t]*$", job["result"])
-    require(
-        len(blocks) == 1 and blocks[0].strip(),
-        "コードブロックを1つ含む完了報告が必要です",
+    context = one(db, "SELECT context FROM branch WHERE job=?", job["id"])["context"]
+    kind, _, raw = context.partition("\n")
+    blocks = re.findall(r"(?ms)^```([^\n]*)\n(.*?)^```[ \t]*$", job["result"])
+    require(blocks, "コードブロックを含む完了報告が必要です")
+    multi = kind == "FILES JSON"
+    files = (
+        json.loads(raw)
+        if multi
+        else {item["path"]: dict(mode=item["mode"], source=raw)}
     )
-    content = safe_content(blocks[0])
-    original = one(db, "SELECT context FROM branch WHERE job=?", job["id"])[
-        "context"
-    ].partition("\n")[2]
-    require(original != content, "変更がありません")
+    changes = []
+    diff = ""
+    content = ""
+    seen = set()
+    for label, body in blocks:
+        path = label.removeprefix("file:").strip() if multi else item["path"]
+        require(
+            path in files
+            and path not in seen
+            and body.strip()
+            and (not multi or label.startswith("file:")),
+            "対象外・空・重複したファイルです",
+        )
+        seen.add(path)
+        original = files[path]["source"]
+        if body == original:
+            continue
+        changes.append(
+            dict(
+                path=path,
+                type="blob",
+                mode=files[path]["mode"],
+                content=safe_content(body),
+            )
+        )
+        content += "--- " + path + " ---\n" + body
+        diff += "".join(
+            difflib.unified_diff(
+                original.splitlines(True),
+                body.splitlines(True),
+                fromfile="a/" + path,
+                tofile="b/" + path,
+            )
+        )
+    require(changes, "変更がありません")
     require(isinstance(others, list) and len(others) <= 20, "共同作者は20人までです")
     actors = [job["who"]]
     for key in others:
@@ -343,15 +395,7 @@ def prepare(db, p, item, others):
             actors.append(other["who"])
     labels = [author(get(db, "person", who)) for who in actors]
     draft = dict(
-        item, content=content, branch="slopademica/" + job["who"] + "-" + job["id"]
-    )
-    diff = "".join(
-        difflib.unified_diff(
-            original.splitlines(True),
-            content.splitlines(True),
-            fromfile="a/" + item["path"],
-            tofile="b/" + item["path"],
-        )
+        item, changes=changes, branch="slopademica/" + job["who"] + "-" + job["id"]
     )
     signature = digest(json.dumps([draft, labels], sort_keys=True))
     return (
@@ -452,8 +496,9 @@ def register(app, store, identity, origin):
                 require(
                     d.get("confirm_repo") == linked["repo"], "共有先を確認してください"
                 )
+                snapshot = sources(d, repo)
                 with store.open(True) as db:
-                    return jsonify(start_task(db, a, d, linked, repo))
+                    return jsonify(start_task(db, a, d, linked, repo, snapshot))
             require(
                 repo.default == item["default_branch"],
                 "既定ブランチが変更されました",

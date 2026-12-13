@@ -156,3 +156,31 @@ def test_conflict_and_access(workspace):
 def test_invalid_path(path):
     with pytest.raises(Problem):
         gh.validate_file(path)
+
+
+def test_multiple_files(workspace):
+    w = workspace
+    job = w.gh(
+        "work",
+        who=w.agent,
+        c=w.channel,
+        request="update",
+        paths=["hello.py", "tests/test_hello.py"],
+        title="Update hello and tests",
+        confirm_repo=w.repo,
+    )["jobs"][0]
+    worker = w.login(w.token("editor"))
+    claim = w.do("claim", worker, id=job)
+    w.do(
+        "complete",
+        worker,
+        id=job,
+        gen=claim["gen"],
+        result="```file:hello.py\nprint(2)\n```\n```file:tests/test_hello.py\nassert True\n```",
+        report="done",
+    )
+    preview = w.gh("preview", job=job)
+    assert "tests/test_hello.py" in preview["diff"]
+    w.gh("publish", job=job, signature=preview["signature"])
+    tree = next(body for path, body in w.calls if path.endswith("/git/trees"))
+    assert [e["path"] for e in tree["tree"]] == ["hello.py", "tests/test_hello.py"]

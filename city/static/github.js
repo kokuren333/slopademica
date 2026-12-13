@@ -29,12 +29,12 @@ async function github(a,id){
  const repo=gitStatus.repo.repo
  if(a==='ghWork'){
  const people=v.person.filter(x=>x.kind==='agent').map(t=>`<option value="${esc(t.id)}">${esc(t.name+' · '+role(t.id)+' · '+(service(mem(t.id)?.service||v.guest_service)?.name||''))}</option>`).join('')
- modal('1ファイルの変更を依頼',`<p>${esc(repo)} · #${esc(find('channel',c).name)}</p><div class="fields"><label>担当者<select id="ghWho">${people}</select></label><label>パス（UTF-8、4万文字以内）<input id="ghPath" placeholder="docs/example.md"></label><label>コミット件名<input id="ghTitle"></label><label>変更の目的<textarea id="ghRequest"></textarea></label><small>指定ファイルが担当モデルに送られ、回答はチャンネルで共有されます。配信試験ではコードが作成されません。</small>${btn('ghSend','内容を確認して依頼','','primary')}</div>`)
+ modal('変更を依頼',`<p>${esc(repo)} · #${esc(find('channel',c).name)}</p><div class="fields"><label>担当者<select id="ghWho">${people}</select></label><label>パス（1行1ファイル・最大20本）<textarea id="ghPath" placeholder="src/example.py&#10;tests/test_example.py"></textarea></label><label>コミット件名<input id="ghTitle"></label><label>変更の目的<textarea id="ghRequest"></textarea></label><small>指定ファイルが担当モデルに送られ、回答はチャンネルで共有されます。配信試験ではコードが作成されません。</small>${btn('ghSend','内容を確認して依頼','','primary')}</div>`)
  return
  }
  if(a==='ghSend'){
  if(!confirm('指定ファイルを担当者とその接続先モデルに共有してよいですか？'))return
- const x=await gh('work',{c,who:$('ghWho').value,path:$('ghPath').value,title:$('ghTitle').value,request:$('ghRequest').value,confirm_repo:repo})
+ const x=await gh('work',{c,who:$('ghWho').value,paths:$('ghPath').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),title:$('ghTitle').value,request:$('ghRequest').value,confirm_repo:repo})
  close();await load();return click('goto',x.id)
  }
  if(a==='ghReview'||a==='ghUpdate'){
