@@ -14,6 +14,7 @@ def main():
             "do",
             "mcp",
             "github",
+            "search",
             "backup",
             "archive",
             "sync-r2",
@@ -39,22 +40,23 @@ def main():
     parser.add_argument("--limit", type=int, default=100)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    if args.command=="connect":
+    if args.command == "connect":
         from .connect import connect
-        return connect(args.ssh,args.port)
+
+        return connect(args.ssh, args.port)
     if args.yolo and args.command != "serve":
         parser.error("--yolo requires serve")
-    if args.command in ["mcp", "view", "do", "github"]:
+    if args.command in ["mcp", "view", "do", "github", "search"]:
         from .bridge import call, launch
 
         if args.command == "mcp":
             return launch()
-        data = json.load(sys.stdin) if args.command in ("do", "github") else None
+        data = (
+            json.load(sys.stdin) if args.command in ("do", "github", "search") else None
+        )
         print(
             json.dumps(
-                call(
-                    args.project, data, "github" if args.command == "github" else "do"
-                ),
+                call(args.project, data, args.command if data is not None else "do"),
                 ensure_ascii=False,
                 indent=2,
             )

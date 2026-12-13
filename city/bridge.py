@@ -169,11 +169,34 @@ def launch():
         return call()["note"]
 
     @m.tool()
-    def save_note(title: str, body: str, source: str, request_id: str):
+    def search(q: str = "", kind: str = "", offset: int = 0, latest: bool = False):
+        """Search the active project, including past note revisions and shared commits."""
+        return call(
+            data=dict(q=q, kind=kind, offset=offset, latest=latest), endpoint="search"
+        )
+
+    @m.tool()
+    def evidence(ref: str):
+        """Read a specific source with its citations and backlinks."""
+        return call(data=dict(ref=ref), endpoint="search")
+
+    @m.tool()
+    def save_note(
+        title: str,
+        body: str,
+        source: str,
+        request_id: str,
+        refs: list[str] | None = None,
+    ):
         """Add a note with provenance."""
         return call(
             data=dict(
-                op="note", title=title, body=body, source=source, nonce=request_id
+                op="note",
+                refs=refs,
+                title=title,
+                body=body,
+                source=source,
+                nonce=request_id,
             )
         )
 

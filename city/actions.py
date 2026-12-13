@@ -61,6 +61,13 @@ def view(db, a, p):
     data["default_yolo"] = bool(
         one(db, "SELECT default_mode FROM startup")["default_mode"]
     )
+    data["experience"] = rows(
+        db,
+        "SELECT who,job,body,created FROM experience WHERE p=? ORDER BY rowid DESC",
+        p,
+    )
+    data["commits"] = rows(db, "SELECT * FROM gitlog WHERE p=? ORDER BY rowid", p)
+    data["briefing"] = briefing(db, p)
     data["rate"] = rate(db)
     data["memory"] = rows(db, "SELECT * FROM memory WHERE p=?", p)
     data["delegation"] = rows(db, "SELECT * FROM delegation WHERE p=?", p)
@@ -123,7 +130,7 @@ def rate(db):
 def reserve_rate(db, n):
     r = rate(db)
     require(
-        r["used"] + n <= r["limit"],
+        r["limit"] == -1 or r["used"] + n <= r["limit"],
         f"派生依頼の上限です（{r['seconds']}秒に{r['limit']}件）。時間をおいて再依頼してください",
         429,
     )
@@ -188,6 +195,42 @@ def enqueue(db, p, c, who, body, artifact, root, origin):
     )
 
 
+def briefing(db, p):
+    return (one(db, "SELECT body FROM briefing WHERE p=?", p) or {}).get("body", "")
+
+
+def shared_context(db, p):
+    commits = rows(
+        db, "SELECT repo,sha,subject FROM gitlog WHERE p=? ORDER BY rowid LIMIT 20", p
+    )
+    return briefing(db, p) + (
+        "\n共有コミット（資料）\n" + json.dumps(commits, ensure_ascii=False)
+        if commits
+        else ""
+    )
+
+
+def remember(db, j, out):
+    if j["origin"] == "fork":
+        return
+    from .experience import summarize
+    from .normalize import fold
+
+    p, w = j["p"], j["who"]
+    body = summarize(j["request"], out)[:220]
+    if not body:
+        return
+    topic = digest(" ".join(fold(j["request"]).split()))
+    db.execute(
+        "INSERT OR REPLACE INTO experience VALUES(?,?,?,?,?,?)",
+        (p, w, j["id"], topic, body, now()),
+    )
+    db.execute(
+        "DELETE FROM experience WHERE p=? AND who=? AND rowid NOT IN (SELECT rowid FROM experience WHERE p=? AND who=? ORDER BY rowid DESC LIMIT 12)",
+        (p, w, p, w),
+    )
+
+
 def continuity(db, j):
     if j["origin"] == "fork":
         return ""
@@ -196,6 +239,12 @@ def continuity(db, j):
         db,
         """SELECT id,request,result,artifact FROM job WHERE p=? AND who=? AND origin!='fork'
         AND state='done' ORDER BY finished DESC,rowid DESC LIMIT 16""",
+        j["p"],
+        j["who"],
+    )
+    experiences = rows(
+        db,
+        "SELECT job,body FROM experience WHERE p=? AND who=? ORDER BY rowid DESC",
         j["p"],
         j["who"],
     )
@@ -216,7 +265,15 @@ def continuity(db, j):
             break
         log.append(turn)
         remaining -= len(turn)
-    return "\n".join(([pin["body"]] if pin else []) + list(reversed(log)))
+    return "\n".join(
+        ([pin["body"]] if pin else [])
+        + (
+            ["経験メモ（要検証）" + json.dumps(experiences, ensure_ascii=False)]
+            if experiences
+            else []
+        )
+        + list(reversed(log))
+    )
 
 
 def take(db, p, j, s, ttl=600):
@@ -300,6 +357,23 @@ def complete(db, j, s, g, r, out, failed=False):
         result=out,
         finished=now(),
     )
+    if not failed:
+        remember(db, j, out)
+        if automatic(db):
+            record(
+                db,
+                "judgment",
+                id=uid(),
+                p=j["p"],
+                job=j["id"],
+                artifact=j["artifact"],
+                verdict="pass",
+                reason="--yolo 自動受理（検証結果とは別）",
+                created=now(),
+            )
+            audit(
+                db, j["p"], dict(who="owner", session="--yolo"), "auto_accept", j["id"]
+            )
     msg = post(db, j["p"], j["c"], j["who"], s, out, j["root"])
     record(db, "receipt", job=j["id"], msg=msg)
     return {"id": j["id"], "duplicate": False}
@@ -345,7 +419,9 @@ def collaborate(db, j, op, d):
             "判断をお願いします\n" + d["question"] + "\n提案　" + d["proposal"],
             j["root"],
         )
-        if automatic(db) and rate(db)["used"] < rate(db)["limit"]:
+        if automatic(db) and (
+            rate(db)["limit"] == -1 or rate(db)["used"] < rate(db)["limit"]
+        ):
             reserve_rate(db, 1)
             decide(db, p, key, dict(verdict="approved", reason="--yolo による自動承認"))
             audit(db, p, dict(who="owner", session="--yolo"), "approved", key)
@@ -444,7 +520,7 @@ def action(db, a, d):
     if op == "rate":
         limit = int(d["limit"])
         seconds = int(d["seconds"])
-        require(0 <= limit <= 5000 and 1 <= seconds <= 86400)
+        require(-1 <= limit <= 5000 and 1 <= seconds <= 86400)
         db.execute("UPDATE rate_config SET capacity=?,seconds=?", (limit, seconds))
         return rate(db)
     if op == "decide":
@@ -576,6 +652,15 @@ def action(db, a, d):
             "INSERT OR REPLACE INTO seen VALUES (?,?,?,?,?)",
             (p, c, w, s, min(seq, int(d.get("seq", seq)))),
         )
+    elif op == "briefing":
+        db.execute(
+            "INSERT OR REPLACE INTO briefing VALUES(?,?)",
+            (p, val("body", 4000) if d.get("body") else ""),
+        )
+    elif op == "forget":
+        db.execute(
+            "DELETE FROM experience WHERE p=? AND who=? AND job=?", (p, who, key)
+        )
     elif op == "memory":
         participant(db, p, who)
         body = d.get("body", "")
@@ -584,7 +669,7 @@ def action(db, a, d):
         db.execute("INSERT OR REPLACE INTO memory VALUES (?,?,?)", (p, who, body))
     elif op == "budget":
         n = int(d["limit"])
-        require(0 <= n <= 5000)
+        require(-1 <= n <= 5000)
         db.execute("UPDATE budget SET limit_day=?", (n,))
     elif op == "assign":
         srv = get(db, "service", val("service"))
@@ -773,6 +858,9 @@ def action(db, a, d):
             version=v,
             created=now(),
         )
+        from .knowledge import link_note
+
+        link_note(db, a, p, key, v, d)
     elif op in ("claim", "complete", "retry", "cancel", "judge", "fork"):
         j = get(db, "job", key, p)
         require(owner or j["who"] == w, "担当外です", 403)
@@ -782,6 +870,7 @@ def action(db, a, d):
                 "自動担当の仕事です",
             )
             claim = take(db, p, j, s)
+            claim["briefing"] = shared_context(db, p)
             claim["memory"] = continuity(db, j)
             claim["context"] = (
                 one(db, "SELECT context FROM branch WHERE job=?", key) or {}
@@ -815,6 +904,8 @@ def action(db, a, d):
                 reason=val("reason", 1000),
                 created=now(),
             )
+            if d["verdict"] == "fail":
+                db.execute("DELETE FROM experience WHERE p=? AND job=?", (p, key))
         if op == "retry":
             ready(j["root"])
             require(j["state"] not in ("running", "queued"), "先に停止してください")

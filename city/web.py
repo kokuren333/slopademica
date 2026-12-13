@@ -233,6 +233,14 @@ def create(store, owner, port=7310):
             get(db, "message", root, p)
         return jsonify(restored=warm(store, p, root))
 
+    @app.post("/api/search")
+    def search_api():
+        from .knowledge import search
+
+        with store.open() as db:
+            db.execute("BEGIN")
+            return jsonify(search(db, identity(db), request.json))
+
     @app.post("/api/do")
     def do():
         with store.open(True) as db:

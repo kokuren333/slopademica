@@ -447,6 +447,7 @@ def register(app, store, identity, origin):
                 repo = Repo(file, name)
                 repo.head()
                 with store.open(True) as db:
+                    db.execute("DELETE FROM gitlog WHERE p=?", (p,))
                     db.execute(
                         "INSERT OR REPLACE INTO github_repo VALUES(?,?,?,?)",
                         (p, name, repo.repo_id, int(repo.private)),
@@ -455,15 +456,16 @@ def register(app, store, identity, origin):
                 return jsonify(ok=True)
             if op == "unlink":
                 with store.open(True) as db:
+                    db.execute("DELETE FROM gitlog WHERE p=?", (p,))
                     db.execute("DELETE FROM github_repo WHERE p=?", (p,))
                     audit(db, p, a, "github.unlink", p)
                 return jsonify(ok=True)
-            require(op in ("work", "preview", "publish"))
+            require(op in ("sync", "work", "preview", "publish"))
             with store.open() as db:
                 linked = one(db, "SELECT * FROM github_repo WHERE p=?", p)
                 require(linked, "リポジトリを設定してください")
                 require(not get(db, "project", p)["paused"], "プロジェクト停止中", 409)
-                if op != "work":
+                if op not in ("sync", "work"):
                     item = one(
                         db, "SELECT * FROM github_work WHERE p=? AND job=?", p, d["job"]
                     )
@@ -491,6 +493,24 @@ def register(app, store, identity, origin):
                 "接続先の変更を確認して再接続してください",
                 409,
             )
+            if op == "sync":
+                history = repo.call("/commits?per_page=50")
+                with store.open(True) as db:
+                    db.execute("DELETE FROM gitlog WHERE p=?", (p,))
+                    for row in history:
+                        data = row["commit"]
+                        subject = (data["message"].splitlines() or [""])[0][:160]
+                        stamp = int(
+                            datetime.fromisoformat(
+                                data["committer"]["date"]
+                            ).timestamp()
+                        )
+                        db.execute(
+                            "INSERT INTO gitlog VALUES(?,?,?,?,?)",
+                            (p, linked["repo"], row["sha"], subject, stamp),
+                        )
+                    audit(db, p, a, "github.sync", linked["repo"])
+                return jsonify(count=len(history))
             if op == "work":
                 require(
                     d.get("confirm_repo") == linked["repo"], "共有先を確認してください"

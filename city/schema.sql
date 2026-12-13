@@ -51,3 +51,20 @@ CREATE INDEX IF NOT EXISTS thread_decisions ON approval(root,state);
 
 CREATE TABLE IF NOT EXISTS github_repo(p TEXT PRIMARY KEY,repo TEXT,repo_id TEXT,private INTEGER);
 CREATE TABLE IF NOT EXISTS github_work(job TEXT PRIMARY KEY,p TEXT,repo TEXT,base TEXT,default_branch TEXT,path TEXT,title TEXT,tree TEXT,mode TEXT,created INTEGER,sha TEXT DEFAULT '',pr INTEGER,authors TEXT DEFAULT '[]');
+
+CREATE TABLE IF NOT EXISTS experience(p TEXT,who TEXT,job TEXT,topic TEXT,body TEXT,created INTEGER,PRIMARY KEY(p,who,job),UNIQUE(p,who,topic));
+CREATE TABLE IF NOT EXISTS briefing(p TEXT PRIMARY KEY,body TEXT);
+CREATE TABLE IF NOT EXISTS gitlog(p TEXT,repo TEXT,sha TEXT,subject TEXT,created INTEGER,PRIMARY KEY(p,sha));
+
+CREATE TABLE IF NOT EXISTS citation(src TEXT,dst TEXT,PRIMARY KEY(src,dst));
+CREATE INDEX IF NOT EXISTS cited_by ON citation(dst,src);
+CREATE VIEW IF NOT EXISTS evidence AS
+ SELECT p,'message' kind,id,0 version,c,who,author title,body,created,coalesce(nullif(parent,''),id) root FROM message
+ UNION ALL SELECT p,'note',id,version,'',who,title,body,created,'' FROM note
+ UNION ALL SELECT p,'job',id,0,c,who,artifact,request||char(10)||result,coalesce(finished,created),root FROM job
+ UNION ALL SELECT x.p,'judgment',x.id,0,j.c,'owner',x.artifact||' · '||x.verdict,x.reason,x.created,j.root FROM judgment x JOIN job j ON j.id=x.job AND j.p=x.p
+ UNION ALL SELECT a.p,'approval',a.id,0,j.c,a.who,a.state||' · '||a.question,a.proposal||char(10)||a.reason||char(10)||a.resume,a.created,a.root FROM approval a JOIN job j ON j.id=a.job AND j.p=a.p
+ UNION ALL SELECT p,'asset',id,0,'','owner',name,sha,created,'' FROM asset
+ UNION ALL SELECT w.p,'commit',w.job,0,j.c,j.who,w.title,w.repo||' '||w.path||' '||w.sha||' #'||w.pr,w.created,j.root FROM github_work w JOIN job j ON j.id=w.job AND j.p=w.p WHERE w.sha!=''
+ UNION ALL SELECT p,'commit',sha,0,'','',subject,repo||' '||sha,created,'' FROM gitlog;
+INSERT OR IGNORE INTO citation SELECT n.p||'/note/'||n.id||'/'||n.version,n.p||'/message/'||m.id||'/0' FROM note n JOIN message m ON n.source=m.id AND n.p=m.p;

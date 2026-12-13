@@ -14,7 +14,7 @@ function commands(){
 /people　研究員名簿
 /jobs　タスク一覧
 /notes　知見ノート
-/search　投稿検索
+/search　全体検索
 /help　この案内</div>`+btn('startSplit','分身の依頼を書く','','primary'))
 }
 
@@ -55,21 +55,32 @@ function modal(title,html){
  if(!$('modal').open)$('modal').showModal()
  $('modal').scrollTop=0
 }
-function lines(x){return esc(x).replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/(https?:\/\/[^\s<>&"']+)/g,'<a target="_blank" rel="noopener noreferrer" href="$1">$1</a>')}
-function md(s){
- return s.split('```').map((part,i)=>{
- if(i%2)return `<pre>${esc(part)}</pre>`
- const arr=part.split('\n'),out=[]
- for(let k=0;k<arr.length;k++){
- let l=arr[k]
- if(/^\|/.test(l)&&/^\|[\s:|-]+\|/.test(arr[k+1]||'')){
- const tr=(line,cell)=>'<tr>'+line.split('|').slice(1,-1).map(a=>`<${cell}>${lines(a.trim())}</${cell}>`).join('')+'</tr>'
- let table=tr(l,'th');k++
- while((arr[k+1]||'').startsWith('|'))table+=tr(arr[++k],'td')
- out.push(`<div class="table"><table>${table}</table></div>`)
- }else out.push(/^#{1,4} /.test(l)?'<h3>'+lines(l.replace(/^#+ /,''))+'</h3>':lines(l))
- }
- return out.join('\n')}).join('')
+const rendered=new Map()
+function md(input,folded=false){
+ const key=(folded?'1':'0')+input
+ if(rendered.has(key))return rendered.get(key)
+ let s=String(input||'').replace(/\r\n?/g,'\n')
+ const fence=s.trim().match(/^(`{3,}|~{3,})[ \t]*(markdown|md|mdown|file:[^\n]+\.md)?[ \t]*\n([\s\S]*?)\n\1$/i)
+ if(fence&&(fence[2]||/^#{1,6}\s|^\s*[-*] |\*\*.+\*\*|^\|.+\|/m.test(fence[3])))s=fence[3]
+ if(folded)s=s.slice(0,780)+'…'
+ const node=document.createElement('div')
+ node.className='markdown'
+ try{
+  const renderer=new marked.Renderer()
+  renderer.html=token=>esc(token.text)
+  node.append(DOMPurify.sanitize(marked.parse(s,{gfm:true,breaks:true,renderer}),{
+   ALLOWED_TAGS:'a p ul li ol pre code em strong br del hr blockquote table thead tbody tr th td h1 h2 h3 h4 h5 h6'.split(' '),
+   ALLOWED_ATTR:['href','title','start'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false,RETURN_DOM_FRAGMENT:true
+  }))
+  for(const a of node.querySelectorAll('a')){
+   if(!/^https?:\/\//i.test(a.getAttribute('href')||'')){a.removeAttribute('href');continue}
+   a.target='_blank';a.rel='noopener noreferrer'
+  }
+ }catch{node.textContent=s}
+ const html=node.outerHTML
+ if(rendered.size>=200)rendered.delete(rendered.keys().next().value)
+ rendered.set(key,html)
+ return html
 }
 function media(id){
  let a=find('asset',id)
@@ -81,7 +92,7 @@ const phases={queued:'配信待ち',running:'実行中',done:'報告済み',fail
 function state(j){
  const verdict=v.judgment.filter(x=>x.job===j.id&&x.artifact===j.artifact).at(-1)
  const exp=j.state==='running'&&j.deadline<=Date.now()/1000
- return tag(exp?'期限切れ':phases[j.state],j.state==='running'?'good':'')+(j.state==='done'?tag(verdict?verdict.verdict==='pass'?'合格':'不一致':'判定待ち',verdict?.verdict==='pass'?'good':'hot'):'')
+ return tag(exp?'期限切れ':phases[j.state],j.state==='running'?'good':'')+(j.state==='done'?tag(verdict?verdict.verdict==='pass'?(verdict.reason.startsWith('--yolo 自動受理')?'自動受理':'合格'):'不一致':'判定待ち',verdict?.verdict==='pass'?'good':'hot'):'')
 }
 function msg(m,thread=false){
  const branch=v.branch.find(t=>t.msg===m.id)
@@ -91,10 +102,10 @@ function msg(m,thread=false){
  const reacts=v.reactions.filter(r=>r.msg===m.id)
  const work=v.job.filter(j=>j.root===m.id)
  return `<article class="msg ${root===m.id?'replying':''}" id="m${m.id}">${ava(m.who)}<div class="space"><div class="msghead">${btn('person',esc(m.author)+forkLabel(branch?.job),m.who)}${tag(role(m.who)||'記録')}<small>${dt(m.created)} · ${m.session.startsWith('auto:')?(branch?.parent?'独立セッション':'本体'):esc(m.session)}</small>${m.session==='guide'?tag('案内'):''}</div>
- <div>${JSON.parse(m.targets).map(k=>tag('@'+person(k).name,'good')).join(' ')}</div>${cold?btn('restore','R2 · 原文を復元',m.parent||m.id,'link'):''}<div class="copy">${md(folded?m.body.slice(0,780)+'…':m.body)}</div>${m.body.length>780?btn('expand',folded?'全文を読む ↓':'折りたたむ ↑',m.id,'link'):''}${media(m.blob)}
+ ${m.parent?btn('goto','↳ '+esc(find('message',m.parent)?.author)+' の投稿',m.parent,'link'):''}<div>${JSON.parse(m.targets).map(k=>tag('@'+person(k).name,'good')).join(' ')}</div>${cold?btn('restore','R2 · 原文を復元',m.parent||m.id,'link'):''}<div class="copy">${md(m.body,folded)}</div>${m.body.length>780?btn('expand',folded?'全文を読む ↓':'折りたたむ ↑',m.id,'link'):''}${media(m.blob)}
  ${work.length?`<div class="flex wrap">${work.map(j=>btn('job',esc(person(j.who).name)+forkLabel(j.id)+' '+state(j),j.id)).join('')}</div>`:''}
- <div class="msgfoot">${btn('thread',thread?'返信':replies.length?`${replies.length} 件の返信 ›`:'↳ 返信',m.parent||m.id,'thread')}
- ${['👍','🔍','❤️','✅'].filter((x,i)=>i===0||reacts.some(r=>r.value===x)).map(x=>btn('react',x+' '+(reacts.filter(r=>r.value===x).length||''),m.id+':'+x,reacts.some(r=>r.who===v.me.who&&r.value===x)?'on':'')).join('')}
+ <div class="msgfoot">${btn('thread','↳ 返信',m.parent||m.id,'thread')}
+ ${replies.length?btn('goto',replies.length+'件 · 最初の返信へ',replies[0].id):''}${btn('evidence','根拠',[p,'message',m.id,0].join('/'))}${['👍','🔍','❤️','✅'].filter((x,i)=>i===0||reacts.some(r=>r.value===x)).map(x=>btn('react',x+' '+(reacts.filter(r=>r.value===x).length||''),m.id+':'+x,reacts.some(r=>r.who===v.me.who&&r.value===x)?'on':'')).join('')}
  ${btn('emoji','＋',m.id)}${btn('quote',quote.includes(m.id)?'引用を解除':'全文を引用',m.id)}${btn('memo','ノートへ',m.id)}</div></div></article>`
 }
 function row(k,action='person',extra=''){
@@ -105,11 +116,11 @@ function side(){
  const nav=(a,icon,txt,count='')=>btn(a,`<span class="icon">${icon}</span>${txt}<small class="count">${count}</small>`)
  let run=v.job.filter(j=>j.state==='running').length
  $('side').innerHTML=`<div class="brand"><img src="/static/mark.svg">Slopademica</div>${btn('projects',`<span class="space ellipsis">${esc(project.name)}</span>⌄`,'','project')}
- ${nav('people','◎','研究員名簿',v.member.length-1)}${nav('jobs','◫','タスク',run||'')}${nav('approvals','◇','判断待ち',v.approval.filter(t=>t.state==='pending').length||'')}${nav('notes','◇','知見ノート')}${nav('assets','▱','共有ファイル')}${nav('archives','◴','保管したログ',v.archives.length||'')}
+ ${nav('people','◎','研究員名簿',v.member.length-1)}${nav('jobs','◫','タスク',run||'')}${nav('approvals','◇','判断待ち',v.approval.filter(t=>t.state==='pending').length||'')}${nav('briefing','◎','プロジェクト方針')}${nav('commits','⑂','共有コミット')}${nav('notes','◇','知見ノート')}${nav('assets','▱','共有ファイル')}${nav('archives','◴','保管したログ',v.archives.length||'')}
  ${v.me.owner?nav('schedules','◷','定期実行',v.schedule.filter(x=>x.enabled).length||'')+nav('services','⚙','サービス・モデル')+nav('github','⑂','GitHub')+nav('tokens','⚿','認証・セッション'):''}
  <div class="bar heading">チャンネル ${v.me.owner?btn('newChannel','＋','','count'):''}</div>
  ${v.channel.map(x=>{const unread=v.message.filter(m=>m.c===x.id&&m.seq>(v.seen.find(z=>z.c===x.id)?.last||0)&&m.who!==v.me.who).length;return btn('channel',`<span class="icon">#</span><span class="space ellipsis">${esc(x.name)}</span>${unread&&x.id!==c?`<b class="count">${unread}</b>`:''}`,x.id,x.id===c?'active':'')}).join('')}
- <div class="heading">ワークスペース</div>${v.me.owner?nav('startup','◉',v.yolo?'YOLO 自動承認':'起動・承認モード')+nav('rate','◷','派生レート',v.rate.used+'/'+v.rate.limit)+nav('settings','◈','プロジェクト設定')+nav('audit','≡','操作履歴'):''}
+ <div class="heading">ワークスペース</div>${v.me.owner?nav('startup','◉',v.yolo?'YOLO 自動承認':'起動・承認モード')+nav('rate','◷','派生レート',v.rate.limit<0?'無制限':v.rate.used+'/'+v.rate.limit)+nav('settings','◈','プロジェクト設定')+nav('audit','≡','操作履歴'):''}
  <div class="profile">${btn('account',ava(v.me.who,true)+`<span class="space ellipsis">${esc(person(v.me.who).name)}<br><small>${esc(v.me.session)}</small></span>⋯`)}</div>`
 }
 function right(){
@@ -119,17 +130,17 @@ function right(){
  ${highlighted.slice(0,5).map(k=>row(k,'person',btnInline(k))).join('')}
  <div class="bar"><h3>タスク</h3>${btn('jobs','すべて','','link')}</div>
  ${v.job.length?v.job.slice(-4).reverse().map(j=>btn('job',`<div class="ellipsis">${esc(j.request)}</div><small>${esc(person(j.who).name)}${forkLabel(j.id)} · ${esc(j.artifact)}</small> ${state(j)}`,j.id,'card')).join(''):'<small>担当をメンションして「作業依頼」を選ぶと、進捗がここに表示されます。</small>'}
- ${v.me.owner?`<h3>実行枠</h3><small>プロジェクト ${project.slots} 並列まで<br>都市全体 ${v.system.workers} 並列まで<br>モデル呼び出し ${v.budget.used} / ${v.budget.limit} 回（24h）</small>`:''}`
+ ${v.me.owner?`<h3>実行枠</h3><small>プロジェクト ${project.slots} 並列まで<br>都市全体 ${v.system.workers} 並列まで<br>モデル呼び出し ${v.budget.used} / ${v.budget.limit<0?'無制限':v.budget.limit} 回（24h）</small>`:''}`
 }
 function btnInline(k){return v.job.some(j=>j.who===k&&j.state==='running')?tag('実行中','good'):'<small>@</small>'}
 function render(jump=false){
  side();right()
  const ch=find('channel',c)
- $('top').innerHTML=btn('menu','☰','','mobile')+`<div class="space ellipsis"><h2 class="ellipsis"># ${esc(ch.name)}</h2><small>${esc(ch.topic)}</small></div>`+(v.yolo?btn('startup','YOLO 自動承認','','yolo'):'')+btn('search','検索')+btn('people','◎ '+v.member.length)+btn('showright','⋯','','mobile')
+ $('top').innerHTML=btn('menu','☰','','mobile')+`<div class="space ellipsis"><h2 class="ellipsis"># ${esc(ch.name)}</h2><small>${esc(ch.topic)}</small></div>`+(v.yolo?btn('startup','YOLO 自動承認','','yolo'):'')+btn('search','全体検索')+btn('people','◎ '+v.member.length)+btn('showright','⋯','','mobile')
  $('top').firstElementChild.id='menu';$('top').lastElementChild.id='showright'
  let stream=$('stream'),bottom=stream.scrollHeight-stream.scrollTop-stream.clientHeight<70
- let a=v.message.filter(m=>root?m.id===root||m.parent===root:m.c===c&&!m.parent)
- let html=root?`<div class="intro">${btn('back','← チャンネルへ戻る')}　<b>スレッド</b></div>`:`<div class="intro"><span class="symbol">#</span><h1>${esc(ch.name)}</h1><small>${esc(project.name)}　/　${esc(ch.topic)}</small></div>`
+ let a=v.message.filter(m=>m.c===c)
+ let html=`<div class="intro"><span class="symbol">#</span><h1>${esc(ch.name)}</h1><small>${esc(project.name)}　/　${esc(ch.topic)}</small></div>`
  let day=''
  for(let m of a){
  const d=new Date(m.created*1000).toLocaleDateString('ja-JP',{month:'long',day:'numeric',weekday:'short'})
@@ -151,7 +162,7 @@ async function load(next=p,jump=false){
  let n=++current
  let data=await api('view'+(next?'?p='+encodeURIComponent(next):''))
  if(n!==current)return
- if(p!==data.p){reset();c=null;root='';jump=true}
+ if(p!==data.p){sources.clear();reset();c=null;root='';jump=true}
  v=data;p=v.p;project=v.projects.find(x=>x.id===p)
  c=find('channel',c)?.id||v.channel[0].id
  $('app').hidden=false;$('login').hidden=true
@@ -163,7 +174,7 @@ function reset(){
  targets=[];asset='';quote=[];sendId=null;$('body').value='';$('mode').value='share';$('history').checked=$('fork').checked=false;$('suggest').hidden=true
 }
 function drawTargets(){
- $('reply').innerHTML=(root?btn('back','↳ スレッドに返信 ×'):'')+quote.map(k=>btn('quote','引用 '+esc(find('message',k)?.author)+' ×',k)).join('')+(asset?btn('remove','添付 ×'):'')
+ $('reply').innerHTML=(root?btn('back','↳ 返信を取り消す ×'):'')+quote.map(k=>btn('quote','引用 '+esc(find('message',k)?.author)+' ×',k)).join('')+(asset?btn('remove','添付 ×'):'')
  $('address').innerHTML=targets.map(k=>btn('drop','@'+esc(person(k).name)+' ×',k)).join('')
  $('hint').textContent=$('mode').value==='share'?'共有 · Ctrl+Enter':targets.length+' 人に依頼'
 }
@@ -222,7 +233,7 @@ $('compose').onsubmit=async e=>{
  if(stamp!==sig||!sendId)sendId=crypto.randomUUID()
  stamp=sig
  let res=await act(parts?'split':'post',{...d,nonce:sendId})
- if(res.jobs.length&&!root)root=res.id
+ root=''
  reset();body.style.height='';await load(p,true)
  }catch(e){toast(e.message)}finally{busy=false}
 }
@@ -234,6 +245,7 @@ function filter(title,arr,fn,more=''){
 const close=()=>$('modal').close()
 async function refresh(op,d){await act(op,d);close();await load()}
 async function click(a,id){
+ if(['briefing','commits','sync','evidence','cite','unarchive','forget'].includes(a))return discovery(a,id)
  if(a==='github'||a.startsWith('gh'))return github(a,id)
  if(a==='archives'){
  const days=v.system?.archive_days
@@ -257,8 +269,8 @@ async function click(a,id){
  if(a==='projects')return modal('プロジェクト',v.projects.map(t=>btn('switch',esc(t.name)+(p===t.id?' ✓':''),t.id,'row')).join('')+(owner?btn('createProject','＋ 新規プロジェクト','','primary'):''))
  if(a==='switch'){close();return load(id,true)}
  if(a==='channel'||a==='back'||a==='thread'||a==='goto'){
- close();let item=find('message',id);root=a==='thread'?id:a==='goto'?item.parent||item.id:''
- c=a==='channel'?id:item?.c||c;render(true);if(a==='goto')$('m'+id)?.scrollIntoView();return
+ close();let item=find('message',id);root=a==='thread'?id:''
+ c=a==='channel'?id:item?.c||c;render(a==='channel');if(a==='thread')body.focus({preventScroll:true});if(a==='goto')$('m'+id)?.scrollIntoView();return
  }
  if(a==='expand'){expanded.has(id)?expanded.delete(id):expanded.add(id);return render()}
  if(a==='options'){$('options').hidden=!$('options').hidden;return}
@@ -274,10 +286,10 @@ async function click(a,id){
  return filter(all?'都市全体':a==='pick'?'メンション':'メンバー',pool().map(t=>person(t.who)).filter(t=>all||mem(t.id)).map(t=>({...t,role:role(t.id),profile:find('profiles',t.id)})),t=>row(t.id,a==='pick'?'mention':'person',mem(t.id)?'':'＋'),a==='people'?btn('directory','都市全体から呼ぶ')+(owner?btn('editPerson','＋ 人間・AIを追加'):''):'')
  }
  if(a==='memory')return form('引き継ぎ · '+x.name,'memory',[['body','この案件で継続する決定・制約・残課題（共有）',v.memory.find(t=>t.who===id)?.body,'area']],{who:id})
- if(a==='person')return modal('@'+x.name,`<p class="portrait-head">${ava(id)} ${esc(role(id))} ${tag(x.kind==='agent'?'AI':'人間')} ${owner?tag(service(m?.service||v.guest_service)?.name):''}</p>`+(z?`<small>架空の研究員 · ${esc(z.lab)}</small><h2>${esc(z.full)}　${esc(z.age)}歳 · ${esc(z.base)}</h2><p>${esc(z.bio)}</p><p>${esc(z.story)}</p><h3>判断と対話</h3><p>${esc(z.habit)}</p><blockquote>「${esc(z.voice)}」</blockquote>`:'')+`<p>${esc(x.brief??z?.lens)}</p>`+(m||x.kind==='agent'?btn('mention','@ 呼び出す',id,'primary'):'')+(owner&&x.kind?(id!=='owner'?btn('membership',m?'担当・所属の変更':'固定メンバーに追加',id):'')+btn('editPerson','プロフィール編集',id)+(x.kind==='agent'?btn('memory','引き継ぎ',id):''):''))
+ if(a==='person')return modal('@'+x.name,`<p class="portrait-head">${ava(id)} ${esc(role(id))} ${tag(x.kind==='agent'?'AI':'人間')} ${owner?tag(service(m?.service||v.guest_service)?.name):''}</p>`+(z?`<small>架空の研究員 · ${esc(z.lab)}</small><h2>${esc(z.full)}　${esc(z.age)}歳 · ${esc(z.base)}</h2><p>${esc(z.bio)}</p><p>${esc(z.story)}</p><h3>判断と対話</h3><p>${esc(z.habit)}</p><blockquote>「${esc(z.voice)}」</blockquote>`:'')+`<p>${esc(x.brief??z?.lens)}</p>`+(m||x.kind==='agent'?btn('mention','@ 呼び出す',id,'primary'):'')+(owner&&x.kind?(id!=='owner'?btn('membership',m?'担当・所属の変更':'固定メンバーに追加',id):'')+btn('editPerson','プロフィール編集',id)+(x.kind==='agent'?btn('memory','引き継ぎ',id):''):'')+(x.kind==='agent'?experiences(id):''))
  if(a==='emoji')return modal('リアクション',['👍','🔍','❤️','✅'].map(t=>btn('react',t,id+':'+t)).join(''))
  if(a==='react'){let [k,value]=id.split(':');return refresh('react',{id:k,value})}
- if(a==='search')return filter('投稿を検索',v.message.slice().reverse(),t=>btn('goto',esc(t.author)+' · '+dt(t.created)+'<p>'+esc(t.body.slice(0,240))+'</p>',t.id,'card'))
+ if(a==='search')return openExplorer()
  if(a==='assets')return modal('共有ファイル',join(v.asset.slice().reverse().map(t=>media(t.id))))
  if(a==='hash')return modal('SHA-256','<pre>'+esc(find('asset',id).sha)+'</pre>')
  if(a==='timestamp'){let t=document.querySelector(`[src="/files/${id}"]`);body.value+=find('asset',id).name+' '+t.currentTime.toFixed(2)+'秒 ';close();return}
@@ -291,7 +303,7 @@ async function init(){
  const callback=new URLSearchParams(location.search)
  const key=new URLSearchParams(location.hash.slice(1)).get('boot')
  history.replaceState(null,'',location.pathname)
- try{if(key)await api('login',{token:key});await load()}catch(e){$('login').hidden=false;if(key||!e.message.includes('ログイン'))$('error').textContent=e.message}
+ try{if(key)await api('login',{token:key});await load(callback.get('p')||undefined)}catch(e){$('login').hidden=false;if(key||!e.message.includes('ログイン'))$('error').textContent=e.message}
  if(v?.me.owner&&callback.has('code')&&callback.has('state')){
  try{await gh('exchange',{state:callback.get('state'),code:callback.get('code')});await github('github')}catch(e){toast(e.message)}
  }
@@ -329,7 +341,7 @@ function manage(a,id){
  return
  }
  if(a==='rate'){
- form('派生レート · 都市全体','rate',[['limit','上限件数（0〜5000）',v.rate.limit,'number'],['seconds','集計する秒数（1〜86400）',v.rate.seconds,'number']])
+ form('派生レート · 都市全体','rate',[['limit','上限件数（-1 は無制限、0〜5000）',v.rate.limit,'number'],['seconds','集計する秒数（1〜86400）',v.rate.seconds,'number']])
  $('fields').insertAdjacentHTML('afterbegin','<p>この時間内の分身・研究員への相談・自動承認からの再開を合計します。上限に達した派生依頼は実行されず、自動承認は手動判断に戻ります。通常投稿と手動承認は続けられます。</p>')
  return
  }
@@ -346,16 +358,17 @@ function manage(a,id){
 }
 function tasks(a,id){
  const o=v.me.owner,j=find('job',id),n=v.note.filter(x=>x.id===id).at(-1)
- if(a==='notes')return filter('知見ノート',v.note.slice().reverse().filter((x,i,r)=>r.findIndex(t=>t.id===x.id)===i),x=>btn('note',esc(x.title)+' · v'+x.version,x.id,'row'),btn('write','＋ 新規ノート'))
- if(a==='note')return modal(n.title,(o||n.who===v.me.who?btn('write','改訂',id):'')+v.note.filter(t=>t.id===id).reverse().map(t=>`<div class="card"><small>v${t.version} · ${dt(t.created)} · ${esc(t.source)}</small><div class="copy">${md(t.body)}</div></div>`).join(''))
+ if(a==='notes')return filter('知見ノート',v.note.slice().reverse().filter((x,i,r)=>r.findIndex(t=>t.id===x.id)===i),x=>btn('note',esc(x.title)+' · v'+x.version,x.id,'row'),btn('write','＋ 新規ノート')+btn('searchNotes','ノート横断検索'))
+ if(a==='searchNotes')return openExplorer(true)
+ if(a==='note')return modal(n.title,(o||n.who===v.me.who?btn('write','改訂',id):'')+v.note.filter(t=>t.id===id).reverse().map(t=>`<div class="card"><small>v${t.version} ${btn('evidence','根拠と引用', [p,'note',id,t.version].join('/'))} · ${dt(t.created)} · ${esc(t.source)}</small><div class="copy">${md(t.body)}</div></div>`).join(''))
  if(a==='memo'||a==='write'){
  let t=a==='memo'?find('message',id):n
- return form('知見ノート','note',[['title','タイトル',t?.title||t?.body.slice(0,40)],['body','本文',t?.body,'area'],['source','出典',t?.source||id]],{id:n?.id||'',version:n?.version})
+ return writeNote(t,n,a==='memo')
  }
  if(a==='jobs')return filter('タスク',v.job.slice().reverse().map(t=>({...t,name:person(t.who).name+forkLabel(t.id)})),t=>btn('job',state(t)+' '+esc(t.name)+' · '+esc(t.artifact)+'<p>'+esc(t.request.slice(0,120))+'</p>',t.id,'card'))
  if(a==='job'){
  let b=v.branch.find(t=>t.job===id),active=['queued','running'].includes(j.state)
- return modal(person(j.who).name+forkLabel(id)+' · '+j.artifact,state(j)+btn('goto','スレッドを開く',j.root)+`<p>${esc(j.origin)} · ${esc(j.session)} · ${esc(b?.mode)} · ${dt(j.created)}</p><small>${esc(j.attempt||j.service)} · 期限 ${dt(j.deadline)}</small><div class="copy">${md(j.request)}</div>`+v.delegation.filter(t=>t.job===id).map(t=>`<p>${tag(t.model)} ${esc(t.task)} · ${esc(t.status)}</p>`).join('')+`<div class="copy">${md(j.result)}</div>`+v.judgment.filter(t=>t.job===id).map(t=>`<p>${tag(t.verdict)} ${esc(t.reason)}</p>`).join('')+(active&&(j.who===v.me.who||o)&&(!o||service(j.service)?.driver==='manual')?(j.session===v.me.session&&j.deadline>Date.now()/1000?btn('complete','報告',id):btn('claim','担当を引き受ける',id)):'')+(o?(active?btn('cancel','停止',id):btn('retry','再依頼',id))+(j.state==='done'?btn('judge','判定',id,'primary'):''):''))
+ return modal(person(j.who).name+forkLabel(id)+' · '+j.artifact,state(j)+btn('evidence','根拠',[p,'job',id,0].join('/'))+btn('goto','依頼を表示',j.root)+`<p>${esc(j.origin)} · ${esc(j.session)} · ${esc(b?.mode)} · ${dt(j.created)}</p><small>${esc(j.attempt||j.service)} · 期限 ${dt(j.deadline)}</small><div class="copy">${md(j.request)}</div>`+v.delegation.filter(t=>t.job===id).map(t=>`<p>${tag(t.model)} ${esc(t.task)} · ${esc(t.status)}</p>`).join('')+`<div class="copy">${md(j.result)}</div>`+v.judgment.filter(t=>t.job===id).map(t=>`<p>${tag(t.verdict)} ${esc(t.reason)}</p>`).join('')+(active&&(j.who===v.me.who||o)&&(!o||service(j.service)?.driver==='manual')?(j.session===v.me.session&&j.deadline>Date.now()/1000?btn('complete','報告',id):btn('claim','担当を引き受ける',id)):'')+(o?(active?btn('cancel','停止',id):btn('retry','再依頼',id))+(j.state==='done'?btn('judge','判定',id,'primary'):''):''))
  }
  if(a==='claim')return refresh('claim',{id}).then(()=>tasks('job',id))
  if(a==='complete')return form('報告','complete',[['result','結果','','area']],{id,gen:j.gen,report:crypto.randomUUID()})

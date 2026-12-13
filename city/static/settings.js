@@ -30,7 +30,7 @@ async function settings(a,id=''){
     }).join('')
     return modal('サービス・モデル',`<div class="bar wrap"><b>${esc(project.name)} · 固定 AI ${agents.length} 人</b>${btn('cfgAssign',agents.length?'全員に割り当て':'ゲスト AI に割り当て','','primary')}</div>
       <small>ゲスト AI の既定値　${esc(service(v.guest_service)?.name)} ${stateTag(service(v.guest_service)?.enabled)}<br>固定 AI の個別設定は研究員名簿から変更できます。</small>
-      <div class="card bar"><div>都市全体の利用枠　<b>${v.budget.used} / ${v.budget.limit} 回</b><br><small>直近24時間 · 最大 ${v.system.workers} 並列</small></div>${btn('cfgBudget','上限を変更','','link')}</div>
+      <div class="card bar"><div>都市全体の利用枠　<b>${v.budget.used} / ${v.budget.limit<0?'無制限':v.budget.limit} 回</b><br><small>直近24時間 · 最大 ${v.system.workers} 並列</small></div>${btn('cfgBudget','上限を変更','','link')}</div>
       <div class="bar"><b>全プロジェクト共通</b>${btn('cfgService','＋ サービス追加','','link')}</div>
       <div class="list">${cards}</div>
       <div class="block">${luna}</div>
@@ -80,8 +80,8 @@ async function settings(a,id=''){
     return
   }
   if(a==='cfgBudget'){
-    form('都市全体の実行上限','budget',[['limit','直近24時間の呼び出し上限（0〜5000回）',v.budget.limit,'number']],{},after('services'))
-    range('limit',0,5000)
+    form('都市全体の実行上限','budget',[['limit','直近24時間の呼び出し上限（-1 は無制限、0〜5000回）',v.budget.limit,'number']],{},after('services'))
+    range('limit',-1,5000)
     help('services',`現在 ${v.budget.used} 回使用。実モデルを使う自動実行に適用します。上限に達すると新たな自動実行は空きが出るまで待機します。ローカル試験と手動実行は対象外です。`)
     return
   }

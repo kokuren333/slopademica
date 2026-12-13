@@ -15,3 +15,13 @@ blockquote{margin:14px 0;padding:14px;border-radius:10px;background:#eaf4f2}
 #right button.card{display:block;width:100%;overflow:hidden}
 
 .portrait-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.portrait-head .avatar{width:96px;height:96px;border-radius:26px}
+
+.markdown{white-space:normal;overflow-wrap:anywhere;line-height:1.7;max-width:100%;min-width:0}
+.markdown>:first-child{margin-top:0}.markdown>:last-child{margin-bottom:0}
+.markdown p{margin:.6em 0}.markdown h1,.markdown h2,.markdown h3{line-height:1.4;margin:1em 0 .4em;font-weight:700}
+.markdown h1{font-size:1.45em}.markdown h2{font-size:1.28em}.markdown h3{font-size:1.13em}
+.markdown pre,.markdown table{display:block;max-width:100%;overflow:auto}
+.markdown pre,.markdown pre code{white-space:pre;overflow-wrap:normal}
+.markdown blockquote{margin:.6em 0;padding:.2em 1em;border-left:3px solid #589e97}
+.markdown :is(th,td){border:1px solid #a8b8c45e;padding:.35em .65em}
+.msg .space,.copy{min-width:0;overflow-wrap:anywhere}
