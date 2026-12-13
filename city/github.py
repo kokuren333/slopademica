@@ -48,7 +48,6 @@ def manifest(origin, org=""):
             "url": origin,
             "redirect_url": origin + "/",
             "public": False,
-            "hook_attributes": {"active": False},
             "default_permissions": PERMS,
             "default_events": [],
             "request_oauth_on_install": False,

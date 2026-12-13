@@ -72,6 +72,7 @@ def workspace(tmp_path, monkeypatch):
 
     w.gh = call
     conf = call("register")
+    assert "hook_attributes" not in conf["manifest"]
     assert (
         conf["manifest"]["public"] is False
         and conf["manifest"]["default_permissions"] == gh.PERMS
